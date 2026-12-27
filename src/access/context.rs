@@ -49,6 +49,17 @@ impl TenantContext {
         matches!(self.role, Role::Admin | Role::Manager)
     }
 
+    /// Lo que alguien publicó solo lo quita su autor o un administrador.
+    pub fn require_owner(&self, owner: Id) -> ApiResult<()> {
+        if self.role == Role::Admin || self.membership_id == Some(owner) {
+            return Ok(());
+        }
+        Err(AppError::Forbidden(
+            "not_owner",
+            "Solo su autor o un administrador puede hacer esto.".into(),
+        ))
+    }
+
     /// Membresía propia, necesaria para firmar comentarios o registrar tiempo.
     pub fn membership(&self) -> ApiResult<Id> {
         self.membership_id.ok_or_else(|| {
