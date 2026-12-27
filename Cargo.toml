@@ -41,7 +41,7 @@ webpki-roots = "1.0.12"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-base64 = "0.22"
+base64 = "0.23"
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
 tokio-tungstenite = "0.30.0"
