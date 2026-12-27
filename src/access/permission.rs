@@ -83,6 +83,15 @@ impl TryFrom<String> for Role {
 pub struct UnknownRole(String);
 
 impl Role {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "ADMIN",
+            Self::Manager => "MANAGER",
+            Self::User => "USER",
+            Self::Viewer => "VIEWER",
+        }
+    }
+
     pub fn permissions(self) -> &'static [Permission] {
         use Permission::*;
         match self {
