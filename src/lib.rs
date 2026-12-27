@@ -1,4 +1,5 @@
 pub mod access;
+pub mod ai;
 pub mod audit;
 pub mod auth;
 pub mod avatars;
@@ -85,6 +86,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(tasks::router())
         .merge(work_sessions::router())
         .merge(github::router())
+        .merge(ai::router())
         .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(
