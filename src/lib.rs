@@ -1,6 +1,7 @@
 pub mod access;
 pub mod audit;
 pub mod auth;
+pub mod avatars;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -10,6 +11,7 @@ pub mod id;
 pub mod me;
 pub mod members;
 pub mod milestones;
+pub mod preferences;
 pub mod projects;
 pub mod staff;
 pub mod state;
@@ -69,6 +71,8 @@ pub fn app(config: &Config, state: AppState) -> Router {
     // La autenticación corre primero y la auditoría después, ya con la persona conocida.
     let v1 = OpenApiRouter::new()
         .merge(me::router())
+        .merge(preferences::router())
+        .merge(avatars::router())
         .merge(tenants::router())
         .merge(members::router())
         .merge(projects::router())
@@ -80,7 +84,9 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::authenticate,
-        ));
+        ))
+        // Lo que se agrega después de las capas anteriores no pide token.
+        .merge(avatars::public_router());
     let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/v1", v1)
         .split_for_parts();
