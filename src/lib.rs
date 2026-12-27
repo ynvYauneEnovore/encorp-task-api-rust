@@ -23,6 +23,7 @@ pub mod realtime;
 pub mod staff;
 pub mod state;
 pub mod tasks;
+pub mod templates;
 pub mod tenants;
 pub mod text_enum;
 pub mod work_sessions;
@@ -91,6 +92,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(ai::router())
         .merge(activity::router())
         .merge(push::router())
+        .merge(templates::router())
         .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(
