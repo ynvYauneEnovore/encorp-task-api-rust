@@ -20,7 +20,7 @@ use utoipa_axum::{
 use crate::{
     access::{Permission, TenantContext},
     error::{ApiResult, AppError, Problem},
-    http::{Body, Data, Page, Paging, Path, Query, nullable, text},
+    http::{Body, Data, FORM_OVERHEAD, Page, Paging, Path, Query, nullable, text},
     id::Id,
     projects,
     state::AppState,
@@ -39,9 +39,9 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(comments::list, comments::create))
         .routes(routes!(comments::remove))
         .routes(
-            // Margen para las cabeceras del formulario; el archivo se mide aparte.
-            routes!(attachments::list, attachments::upload)
-                .layer(DefaultBodyLimit::max(attachments::MAX_BYTES + 64 * 1024)),
+            routes!(attachments::list, attachments::upload).layer(DefaultBodyLimit::max(
+                attachments::MAX_BYTES + FORM_OVERHEAD,
+            )),
         )
         .routes(routes!(attachments::download, attachments::remove))
 }
