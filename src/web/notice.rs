@@ -13,7 +13,7 @@ pub struct Arrival {
     /// Quién escribió.
     pub from: String,
     pub title: String,
-    /// Ruta del panel.
+    /// Ruta del panel, con su consulta.
     pub link: String,
     pub details: Vec<(&'static str, Option<String>)>,
 }
@@ -35,7 +35,7 @@ pub fn announce(state: &AppState, tenant: Id, arrival: Arrival) {
             .iter()
             .map(|(label, value)| (*label, value.as_deref()))
             .collect();
-        let link = format!("{}{}", state.app_url, arrival.link);
+        let link = format!("{}{}&tenant={tenant}", state.app_url, arrival.link);
         let title = format!("{} · {}", arrival.title, arrival.from);
         let notice = email::notice(to.to_owned(), &title, &details, &link);
         state.mailer.send(notice).await;
