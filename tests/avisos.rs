@@ -101,6 +101,7 @@ async fn cuenta_y_marca_solo_los_avisos_propios(db: MySqlPool) {
             Value::Null,
         )
         .await;
+    assert_eq!(body["data"][0]["tenant_id"], json!(tenant));
     let read = format!(
         "/v1/me/notifications/{}/read",
         body["data"][0]["id"].as_str().unwrap()
@@ -155,6 +156,9 @@ async fn el_correo_respeta_las_preferencias(db: MySqlPool) {
         .unwrap()
         .unwrap();
     assert!(email.contains("To: beto@test.dev"), "{email}");
+    // El correo parte las líneas largas con `=` y escribe `=` como `=3D`.
+    let text = email.replace("=\r\n", "").replace("=3D", "=");
+    assert!(text.contains(&format!("?tenant={tenant}")), "{text}");
     assert!(
         timeout(Duration::from_millis(500), inbox.recv())
             .await
