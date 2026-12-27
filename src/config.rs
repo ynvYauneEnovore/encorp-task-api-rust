@@ -35,6 +35,18 @@ pub struct WebConfig {
     pub reply_from: Option<String>,
     /// Buzón que recibe los mensajes y comentarios nuevos.
     pub notify_email: Option<String>,
+    pub brand: BrandConfig,
+}
+
+/// Cómo se presenta la organización del sitio en sus correos.
+#[derive(Clone)]
+pub struct BrandConfig {
+    pub name: String,
+    pub url: Option<String>,
+    /// Enlace para escribir por WhatsApp.
+    pub whatsapp: Option<String>,
+    /// Línea libre al pie, por ejemplo dirección y teléfono.
+    pub contact: Option<String>,
 }
 
 #[derive(Clone)]
@@ -189,6 +201,33 @@ fn web(get: Lookup, github: &str) -> Result<WebConfig, ConfigError> {
         },
         reply_from: optional(get, "WEB_REPLY_FROM"),
         notify_email: optional(get, "WEB_NOTIFY_EMAIL"),
+        brand: brand(get)?,
+    })
+}
+
+fn brand(get: Lookup) -> Result<BrandConfig, ConfigError> {
+    let url = optional(get, "WEB_BRAND_URL").map(|url| url.trim_end_matches('/').to_owned());
+    if url
+        .as_ref()
+        .is_some_and(|url| !url.starts_with("https://") && !url.starts_with("http://"))
+    {
+        return Err(ConfigError::Invalid("WEB_BRAND_URL"));
+    }
+    let whatsapp = match optional(get, "WEB_BRAND_WHATSAPP") {
+        Some(phone) => {
+            let digits = phone.replace(['+', ' ', '-'], "");
+            if digits.len() < 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(ConfigError::Invalid("WEB_BRAND_WHATSAPP"));
+            }
+            Some(format!("https://wa.me/{digits}"))
+        }
+        None => None,
+    };
+    Ok(BrandConfig {
+        name: optional(get, "WEB_BRAND_NAME").unwrap_or_else(|| "WORKER".into()),
+        url,
+        whatsapp,
+        contact: optional(get, "WEB_BRAND_CONTACT"),
     })
 }
 
@@ -297,5 +336,18 @@ mod tests {
             }
         });
         assert!(matches!(invalid, Err(ConfigError::Invalid("PORT"))));
+    }
+
+    #[test]
+    fn reads_the_brand() {
+        let with = |name: &'static str, value: &'static str| {
+            brand(&move |n| (n == name).then(|| value.to_owned()))
+        };
+        let plain = with("OTRA", "").ok().unwrap();
+        assert_eq!((plain.name.as_str(), plain.whatsapp), ("WORKER", None));
+        let phone = with("WEB_BRAND_WHATSAPP", "+591 7000-0000").ok().unwrap();
+        assert_eq!(phone.whatsapp.unwrap(), "https://wa.me/59170000000");
+        assert!(with("WEB_BRAND_WHATSAPP", "llámame").is_err());
+        assert!(with("WEB_BRAND_URL", "javascript:alert(1)").is_err());
     }
 }
