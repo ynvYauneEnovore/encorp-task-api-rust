@@ -50,7 +50,15 @@ La lista completa está en `/reference`. Las integraciones son opcionales: cada 
 
 ## Despliegue
 
-El `Dockerfile` genera la imagen. Debe correr **una sola réplica**: los cambios en vivo y los límites de peticiones se guardan en memoria.
+Cada cambio en `main` publica la imagen para `linux/amd64` en GitHub Packages, después de probar que arranca:
+
+```bash
+docker run --env-file .env -p 3000:3000 ghcr.io/ynvyauneenovore/encorp-task-api-rust:latest
+```
+
+Dentro del contenedor, `localhost` es el propio contenedor: `DB_HOST` debe apuntar al servidor de la base.
+
+Debe correr **una sola réplica**: los cambios en vivo y los límites de peticiones se guardan en memoria.
 
 ## Convenciones
 
