@@ -66,6 +66,17 @@ impl Api {
         token: Option<&str>,
         tenant: Option<Uuid>,
     ) -> (StatusCode, Value) {
+        self.send(method, path, token, tenant, None).await
+    }
+
+    pub async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        tenant: Option<Uuid>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let mut request = Request::builder().method(method).uri(path);
         if let Some(token) = token {
             request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
@@ -73,10 +84,17 @@ impl Api {
         if let Some(tenant) = tenant {
             request = request.header("x-tenant-id", tenant.to_string());
         }
+        let body = match body {
+            Some(json) => {
+                request = request.header(header::CONTENT_TYPE, "application/json");
+                Body::from(json.to_string())
+            }
+            None => Body::empty(),
+        };
         let response = self
             .router
             .clone()
-            .oneshot(request.body(Body::empty()).unwrap())
+            .oneshot(request.body(body).unwrap())
             .await
             .unwrap();
         let status = response.status();
@@ -85,6 +103,21 @@ impl Api {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    /// Como `send`, con la persona `subject` en la organización `tenant`.
+    pub async fn act(
+        &self,
+        subject: &str,
+        tenant: Uuid,
+        method: &str,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let token = self.keycloak.token(subject);
+        let body = (!body.is_null()).then_some(body);
+        self.send(method, path, Some(&token), Some(tenant), body)
+            .await
     }
 
     pub async fn tenant(&self, name: &str) -> Uuid {
