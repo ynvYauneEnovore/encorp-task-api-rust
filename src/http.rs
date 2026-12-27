@@ -1,6 +1,6 @@
 //! Piezas comunes de las rutas: extractores con errores uniformes y sobres de respuesta.
 
-use axum::extract::{FromRequest, FromRequestParts};
+use axum::extract::{FromRequest, FromRequestParts, Multipart, Request};
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -9,6 +9,17 @@ use crate::error::{ApiResult, AppError};
 #[derive(FromRequest)]
 #[from_request(via(axum::Json), rejection(AppError))]
 pub struct Body<T>(pub T);
+
+/// Formulario con archivos.
+pub struct Form(pub Multipart);
+
+impl<S: Send + Sync> FromRequest<S> for Form {
+    type Rejection = AppError;
+
+    async fn from_request(request: Request, state: &S) -> ApiResult<Self> {
+        Ok(Self(Multipart::from_request(request, state).await?))
+    }
+}
 
 #[derive(FromRequestParts)]
 #[from_request(via(axum::extract::Path), rejection(AppError))]
