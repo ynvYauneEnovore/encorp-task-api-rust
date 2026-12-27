@@ -35,6 +35,8 @@ pub enum AppError {
     IdentityUnavailable,
     #[error("error de base de datos")]
     Database(#[from] sqlx::Error),
+    #[error("error interno")]
+    Internal(Box<dyn std::error::Error + Send + Sync>),
 }
 
 /// Cuerpo de error según RFC 9457 (`application/problem+json`).
@@ -73,7 +75,9 @@ impl AppError {
             Self::Upstream(code, _) => (StatusCode::BAD_GATEWAY, code),
             Self::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "file_too_large"),
             Self::IdentityUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable"),
-            Self::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
+            Self::Database(_) | Self::Internal(_) => {
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+            }
         }
     }
 }
@@ -84,6 +88,10 @@ impl IntoResponse for AppError {
         let detail = match &self {
             Self::Database(error) => {
                 tracing::error!(%error, "error de base de datos");
+                "Error interno. Intenta de nuevo.".to_owned()
+            }
+            Self::Internal(error) => {
+                tracing::error!(%error, "error interno");
                 "Error interno. Intenta de nuevo.".to_owned()
             }
             other => other.to_string(),
