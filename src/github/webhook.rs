@@ -1,0 +1,227 @@
+use axum::{Json, body::Bytes, extract::State, http::HeaderMap};
+use chrono::Utc;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{FromRow, MySqlPool};
+
+use super::commit::{PushedCommit, first_line, references};
+use crate::{
+    access::Actor,
+    error::{ApiResult, AppError, Problem},
+    id::Id,
+    state::AppState,
+    tasks::{self, NewTask},
+};
+
+pub const MAX_BYTES: usize = 25 * 1024 * 1024;
+
+#[derive(Deserialize)]
+struct RepositoryRef {
+    full_name: String,
+}
+
+#[derive(Deserialize)]
+struct Push {
+    repository: RepositoryRef,
+    #[serde(rename = "ref", default)]
+    reference: String,
+    #[serde(default)]
+    commits: Vec<PushedCommit>,
+}
+
+#[derive(Deserialize)]
+struct WorkflowEvent {
+    action: String,
+    repository: RepositoryRef,
+    workflow_run: WorkflowRun,
+}
+
+#[derive(Deserialize)]
+struct WorkflowRun {
+    name: Option<String>,
+    head_branch: Option<String>,
+    conclusion: Option<String>,
+    html_url: Option<String>,
+}
+
+#[derive(FromRow)]
+struct Linked {
+    id: Id,
+    full_name: String,
+    project_id: Id,
+    creates_tasks: bool,
+    key_code: String,
+    tenant_id: Id,
+}
+
+async fn linked(db: &MySqlPool, name: &str) -> sqlx::Result<Option<Linked>> {
+    sqlx::query_as(
+        "SELECT r.id, r.full_name, r.project_id, r.creates_tasks, p.key_code, p.tenant_id
+         FROM repositories r JOIN projects p ON p.id = r.project_id AND p.deleted_at IS NULL
+         WHERE r.full_name = ?",
+    )
+    .bind(name)
+    .fetch_optional(db)
+    .await
+}
+
+fn parse<'a, T: Deserialize<'a>>(body: &'a [u8]) -> ApiResult<T> {
+    serde_json::from_slice(body).map_err(|e| AppError::BadRequest("invalid_body", e.to_string()))
+}
+
+/// Eventos de GitHub: `push` y `workflow_run`. Se autentica con la firma del cuerpo
+#[utoipa::path(post, path = "/webhooks/github", tag = "github", request_body = Object,
+    params(("X-Hub-Signature-256" = String, Header), ("X-GitHub-Event" = String, Header)),
+    responses((status = 200, body = Object), (status = 401, body = Problem)))]
+pub async fn receive(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Json<Value>> {
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+    };
+    if !state
+        .github
+        .signed_by_github(&body, header("x-hub-signature-256"))
+    {
+        return Err(AppError::Unauthorized(
+            "invalid_signature",
+            "La firma no es válida.",
+        ));
+    }
+    let processed = match header("x-github-event") {
+        "push" => push(&state, parse(&body)?).await?,
+        "workflow_run" => build(&state, parse(&body)?).await?,
+        _ => false,
+    };
+    Ok(Json(json!({ "received": true, "processed": processed })))
+}
+
+async fn push(state: &AppState, push: Push) -> ApiResult<bool> {
+    let Some(repository) = linked(&state.db, &push.repository.full_name).await? else {
+        return Ok(false);
+    };
+    let branch = push.reference.strip_prefix("refs/heads/");
+    for commit in push.commits.iter().filter(|commit| commit.distinct) {
+        // Un commit que falla no impide registrar los demás.
+        if let Err(error) = register(state, &repository, branch, commit).await {
+            tracing::error!(%error, commit = commit.short_id(), "no se pudo procesar el commit");
+        }
+    }
+    Ok(true)
+}
+
+async fn register(
+    state: &AppState,
+    repository: &Linked,
+    branch: Option<&str>,
+    commit: &PushedCommit,
+) -> ApiResult<()> {
+    let inserted = sqlx::query(
+        "INSERT IGNORE INTO github_push_events (repository_id, commit_id, repository, author, message, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(repository.id)
+    .bind(&commit.id)
+    .bind(&repository.full_name)
+    .bind(commit.author_name())
+    .bind(&commit.message)
+    .bind(commit.timestamp.unwrap_or_else(Utc::now))
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+    // GitHub reenvía los webhooks: lo que ya está registrado no se repite.
+    if inserted == 0 {
+        return Ok(());
+    }
+    let actor = Actor {
+        tenant_id: repository.tenant_id,
+        staff_id: None,
+        name: commit.author_name().chars().take(150).collect(),
+    };
+    for reference in references(&commit.message, &repository.key_code) {
+        if reference.closes {
+            let line = first_line(&commit.message);
+            tasks::close_by_commit(
+                state,
+                &actor,
+                repository.project_id,
+                reference.number,
+                &commit.id,
+                line,
+            )
+            .await?;
+        }
+    }
+    if repository.creates_tasks && commit.deserves_task(&repository.key_code) {
+        let task = NewTask {
+            description: Some(commit.task_description(&repository.full_name, branch)),
+            labels: commit.task_labels(&repository.full_name),
+            ..NewTask::titled(repository.project_id, commit.task_title())
+        };
+        let task = tasks::insert(state, &actor, task).await?;
+        sqlx::query(
+            "UPDATE github_push_events SET task_id = ? WHERE repository_id = ? AND commit_id = ?",
+        )
+        .bind(task.id)
+        .bind(repository.id)
+        .bind(&commit.id)
+        .execute(&state.db)
+        .await?;
+    }
+    let payload = json!({
+        "project_id": repository.project_id,
+        "repository_id": repository.id,
+        "commit_id": commit.id,
+    });
+    state
+        .realtime
+        .tenant(repository.tenant_id, "github_push", payload)
+        .await;
+    Ok(())
+}
+
+async fn build(state: &AppState, event: WorkflowEvent) -> ApiResult<bool> {
+    if event.action != "completed" {
+        return Ok(false);
+    }
+    let Some(repository) = linked(&state.db, &event.repository.full_name).await? else {
+        return Ok(false);
+    };
+    let run = event.workflow_run;
+    let conclusion = match run.conclusion.as_deref() {
+        Some("success") => "success",
+        Some("failure" | "timed_out") => "failure",
+        Some("cancelled") => "cancelled",
+        _ => "other",
+    };
+    // Las compilaciones no se guardan, así que el aviso lleva todo y solo va a quien ve el proyecto.
+    let payload = json!({
+        "project_id": repository.project_id,
+        "repository": repository.full_name,
+        "workflow": run.name,
+        "branch": run.head_branch,
+        "conclusion": conclusion,
+        "url": run.html_url,
+    });
+    let audience: Vec<Id> = sqlx::query_scalar(
+        "SELECT DISTINCT m.staff_id FROM memberships m
+         WHERE m.tenant_id = ? AND m.is_active = 1 AND (m.role IN ('ADMIN', 'MANAGER')
+           OR EXISTS (SELECT 1 FROM project_assignments a WHERE a.membership_id = m.id AND a.project_id = ?))",
+    )
+    .bind(repository.tenant_id)
+    .bind(repository.project_id)
+    .fetch_all(&state.db)
+    .await?;
+    for staff in audience {
+        state
+            .realtime
+            .staff(staff, "github_build", payload.clone())
+            .await;
+    }
+    Ok(true)
+}
