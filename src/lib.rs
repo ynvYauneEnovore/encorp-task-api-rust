@@ -16,6 +16,7 @@ pub mod state;
 pub mod tasks;
 pub mod tenants;
 pub mod text_enum;
+pub mod work_sessions;
 
 use axum::{
     Router,
@@ -73,6 +74,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(projects::router())
         .merge(milestones::router())
         .merge(tasks::router())
+        .merge(work_sessions::router())
         .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(
