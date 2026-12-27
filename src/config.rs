@@ -14,6 +14,15 @@ pub struct Config {
     /// `None` si no se configuró `SMTP_HOST`: no se envían correos.
     pub smtp: Option<SmtpConfig>,
     pub github: GithubConfig,
+    /// `None` si no se configuró `GEMINI_API_KEY`: los commits no se explican.
+    pub ai: Option<AiConfig>,
+}
+
+#[derive(Clone)]
+pub struct AiConfig {
+    pub api_url: String,
+    pub key: String,
+    pub model: String,
 }
 
 #[derive(Clone)]
@@ -145,6 +154,13 @@ impl Config {
                 .trim_end_matches('/')
                 .to_owned(),
             smtp: smtp(get)?,
+            ai: optional(get, "GEMINI_API_KEY").map(|key| AiConfig {
+                api_url: optional(get, "GEMINI_API_URL")
+                    .unwrap_or_else(|| "https://generativelanguage.googleapis.com".into()),
+                key,
+                model: optional(get, "GEMINI_MODEL")
+                    .unwrap_or_else(|| "gemini-flash-lite-latest".into()),
+            }),
             github: GithubConfig {
                 api_url: optional(get, "GITHUB_API_URL")
                     .unwrap_or_else(|| "https://api.github.com".into()),
