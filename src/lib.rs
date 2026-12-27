@@ -6,9 +6,12 @@ pub mod db;
 pub mod error;
 pub mod health;
 pub mod http;
+pub mod id;
 pub mod me;
+pub mod members;
 pub mod staff;
 pub mod state;
+pub mod tenants;
 
 use axum::{
     Router,
@@ -61,6 +64,8 @@ pub fn app(config: &Config, state: AppState) -> Router {
     // La autenticación corre primero y la auditoría después, ya con la persona conocida.
     let v1 = OpenApiRouter::new()
         .merge(me::router())
+        .merge(tenants::router())
+        .merge(members::router())
         .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(

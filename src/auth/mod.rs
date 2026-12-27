@@ -26,6 +26,18 @@ pub struct CurrentUser {
     pub platform_admin: bool,
 }
 
+impl CurrentUser {
+    pub fn require_platform_admin(&self) -> ApiResult<()> {
+        if self.platform_admin {
+            return Ok(());
+        }
+        Err(AppError::Forbidden(
+            "platform_admin_required",
+            "Solo la administración de la plataforma puede hacer esto.".into(),
+        ))
+    }
+}
+
 impl From<Claims> for CurrentUser {
     fn from(claims: Claims) -> Self {
         let filled = |v: Option<String>| v.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());

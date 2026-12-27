@@ -3,18 +3,17 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use sqlx::{FromRow, MySqlPool};
 use utoipa::ToSchema;
-use uuid::{Uuid, fmt::Hyphenated};
 
 use crate::{
     access::{Permission, Role, effective},
     auth::CurrentUser,
     error::{ApiResult, AppError},
+    id::Id,
 };
 
 #[derive(Serialize, ToSchema, FromRow)]
 pub struct Staff {
-    #[sqlx(try_from = "Hyphenated")]
-    pub id: Uuid,
+    pub id: Id,
     pub email: String,
     pub full_name: String,
     pub avatar_url: Option<String>,
@@ -22,8 +21,8 @@ pub struct Staff {
 
 #[derive(Serialize, ToSchema)]
 pub struct MembershipSummary {
-    pub membership_id: Uuid,
-    pub tenant_id: Uuid,
+    pub membership_id: Id,
+    pub tenant_id: Id,
     pub tenant_name: String,
     pub role: Role,
     pub permissions: BTreeSet<Permission>,
@@ -36,10 +35,10 @@ pub async fn find_by_subject(db: &MySqlPool, subject: &str) -> sqlx::Result<Opti
         .await
 }
 
-pub async fn tenant_exists(db: &MySqlPool, id: Uuid) -> sqlx::Result<bool> {
+pub async fn tenant_exists(db: &MySqlPool, id: Id) -> sqlx::Result<bool> {
     let found: Option<i32> =
         sqlx::query_scalar("SELECT 1 FROM tenants WHERE id = ? AND deleted_at IS NULL")
-            .bind(id.hyphenated())
+            .bind(id)
             .fetch_optional(db)
             .await?;
     Ok(found.is_some())
@@ -47,8 +46,8 @@ pub async fn tenant_exists(db: &MySqlPool, id: Uuid) -> sqlx::Result<bool> {
 
 #[derive(FromRow)]
 struct MembershipRow {
-    id: Hyphenated,
-    tenant_id: Hyphenated,
+    id: Id,
+    tenant_id: Id,
     tenant_name: String,
     #[sqlx(try_from = "String")]
     role: Role,
@@ -58,7 +57,7 @@ struct MembershipRow {
 /// Membresías activas en organizaciones que no fueron eliminadas.
 pub async fn active_memberships(
     db: &MySqlPool,
-    staff_id: Uuid,
+    staff_id: Id,
 ) -> sqlx::Result<Vec<MembershipSummary>> {
     let rows: Vec<MembershipRow> = sqlx::query_as(
         "SELECT m.id, m.tenant_id, t.name AS tenant_name, m.role,
@@ -69,14 +68,14 @@ pub async fn active_memberships(
          WHERE m.staff_id = ? AND m.is_active = 1
          ORDER BY t.name, m.id",
     )
-    .bind(staff_id.hyphenated())
+    .bind(staff_id)
     .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()
         .map(|row| MembershipSummary {
-            membership_id: row.id.into(),
-            tenant_id: row.tenant_id.into(),
+            membership_id: row.id,
+            tenant_id: row.tenant_id,
             tenant_name: row.tenant_name,
             role: row.role,
             permissions: effective(row.role, row.extra.as_deref().unwrap_or("").split(',')),
@@ -106,7 +105,7 @@ pub async fn sync_profile(db: &MySqlPool, user: &CurrentUser) -> ApiResult<Staff
             sqlx::query("UPDATE staff SET email = ?, full_name = ? WHERE id = ?")
                 .bind(email)
                 .bind(&name)
-                .bind(staff.id.hyphenated())
+                .bind(staff.id)
                 .execute(db)
                 .await,
         ),
@@ -114,7 +113,7 @@ pub async fn sync_profile(db: &MySqlPool, user: &CurrentUser) -> ApiResult<Staff
             sqlx::query(
                 "INSERT INTO staff (id, keycloak_id, email, full_name) VALUES (?, ?, ?, ?)",
             )
-            .bind(Uuid::now_v7().hyphenated())
+            .bind(Id::new())
             .bind(&user.subject)
             .bind(email)
             .bind(&name)
