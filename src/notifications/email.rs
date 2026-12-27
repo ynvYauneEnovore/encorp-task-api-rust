@@ -13,20 +13,35 @@ pub struct Content<'a> {
     pub link: &'a str,
 }
 
-/// Correo de un aviso. Solo los más importantes se envían por correo.
-pub fn build(to: String, locale: Locale, content: &Content) -> Option<Email> {
-    let Content {
-        actor, reference, ..
-    } = content;
-    let headline = match (locale, content.kind) {
+/// Qué pasó, en una línea.
+pub fn headline(locale: Locale, kind: Kind, actor: &str, reference: &str) -> String {
+    match (locale, kind) {
         (Locale::Es, Kind::Assigned) => format!("{actor} te asignó {reference}"),
+        (Locale::Es, Kind::StatusChanged) => format!("{actor} cambió el estado de {reference}"),
+        (Locale::Es, Kind::Comment) => format!("{actor} comentó en {reference}"),
         (Locale::Es, Kind::Mention) => format!("{actor} te mencionó en {reference}"),
         (Locale::Es, Kind::ClosedByCommit) => format!("Un commit de {actor} cerró {reference}"),
+        (Locale::Es, Kind::WebMessage) => format!("{actor} escribió desde la web"),
+        (Locale::Es, Kind::WebComment) => format!("{actor} comentó en el blog"),
         (Locale::En, Kind::Assigned) => format!("{actor} assigned you {reference}"),
+        (Locale::En, Kind::StatusChanged) => format!("{actor} changed the status of {reference}"),
+        (Locale::En, Kind::Comment) => format!("{actor} commented on {reference}"),
         (Locale::En, Kind::Mention) => format!("{actor} mentioned you in {reference}"),
         (Locale::En, Kind::ClosedByCommit) => format!("A commit by {actor} closed {reference}"),
-        _ => return None,
-    };
+        (Locale::En, Kind::WebMessage) => format!("{actor} wrote from the website"),
+        (Locale::En, Kind::WebComment) => format!("{actor} commented on the blog"),
+    }
+}
+
+/// Correo de un aviso. Solo los más importantes se envían por correo.
+pub fn build(to: String, locale: Locale, content: &Content) -> Option<Email> {
+    if !matches!(
+        content.kind,
+        Kind::Assigned | Kind::Mention | Kind::ClosedByCommit
+    ) {
+        return None;
+    }
+    let headline = headline(locale, content.kind, content.actor, content.reference);
     let (open, footer) = match locale {
         Locale::Es => (
             "Abrir tarea",

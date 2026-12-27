@@ -8,6 +8,7 @@ use crate::{
     config::{Config, ConfigError},
     github::GithubClient,
     mail::Mailer,
+    push::Push,
     realtime::Realtime,
 };
 
@@ -19,6 +20,7 @@ pub struct AppState {
     pub mailer: Mailer,
     pub github: GithubClient,
     pub ai: Ai,
+    pub push: Push,
     pub app_url: Arc<str>,
 }
 
@@ -34,6 +36,7 @@ impl AppState {
             mailer: Mailer::new(config.smtp.as_ref())?,
             github: GithubClient::new(config.github.clone())?,
             ai: Ai::new(config.ai.clone())?,
+            push: Push::new(config.push.clone())?,
             app_url: config.app_url.as_str().into(),
             db,
             verifier,
