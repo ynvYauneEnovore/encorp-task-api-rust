@@ -88,6 +88,7 @@ pub fn build(to: String, locale: Locale, content: &Content) -> Option<Email> {
         subject: subject.chars().take(200).collect(),
         text,
         html,
+        ..Email::default()
     })
 }
 
