@@ -5,6 +5,7 @@ pub mod avatars;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod github;
 pub mod health;
 pub mod http;
 pub mod id;
@@ -83,6 +84,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(milestones::router())
         .merge(tasks::router())
         .merge(work_sessions::router())
+        .merge(github::router())
         .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(
@@ -93,6 +95,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(avatars::public_router());
     let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/v1", v1)
+        .merge(github::webhook_router())
         .split_for_parts();
 
     let origins: Vec<HeaderValue> = config
