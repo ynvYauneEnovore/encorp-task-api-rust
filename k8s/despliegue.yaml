@@ -24,7 +24,7 @@ spec:
       containers:
         - name: api
           # El flujo «Imagen Docker» cambia esta línea con cada publicación.
-          image: ghcr.io/ynvyauneenovore/encorp-task-api-rust:sha-fe5f263066de678e5275f99ae2ab72449e7bc0e4
+          image: ghcr.io/ynvyauneenovore/encorp-task-api-rust:sha-8b1df62457a2c240f49efda1f682c898732f7201
           ports:
             - name: http
               containerPort: 3000
