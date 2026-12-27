@@ -8,7 +8,7 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::StatusCode,
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Executor, FromRow, MySql, MySqlPool, QueryBuilder, types::Json as JsonText};
@@ -188,6 +188,11 @@ pub struct TaskCounts {
     pub all: i64,
     pub mine: i64,
     pub overdue: i64,
+}
+
+/// Fecha de hoy en Bolivia.
+pub fn today() -> NaiveDate {
+    (Utc::now() - TimeDelta::hours(4)).date_naive()
 }
 
 /// El día laboral es el de Bolivia (UTC-4, sin horario de verano); la base trabaja en UTC.
@@ -377,7 +382,7 @@ async fn push_to_team(state: &AppState, actor: &Actor, headline: &str, task: &Ta
     }
 }
 
-fn description(value: Option<String>) -> ApiResult<Option<String>> {
+pub fn description(value: Option<String>) -> ApiResult<Option<String>> {
     match value.filter(|v| !v.trim().is_empty()) {
         Some(value) => text("description", &value, 100_000).map(Some),
         None => Ok(None),
@@ -385,7 +390,7 @@ fn description(value: Option<String>) -> ApiResult<Option<String>> {
 }
 
 /// Etiquetas en minúsculas, sin vacías ni repetidas.
-fn labels(values: Vec<String>) -> ApiResult<Vec<String>> {
+pub fn labels(values: Vec<String>) -> ApiResult<Vec<String>> {
     let mut labels: Vec<String> = Vec::new();
     for value in values {
         let label = value.trim().to_lowercase();

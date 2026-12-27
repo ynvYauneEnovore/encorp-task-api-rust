@@ -19,6 +19,7 @@ use keycloak::Keycloak;
 
 pub struct Api {
     router: Router,
+    pub state: AppState,
     pub db: MySqlPool,
     pub keycloak: Keycloak,
 }
@@ -54,7 +55,8 @@ impl Api {
         let keycloak = Keycloak::start().await;
         let state = AppState::new(&config, db.clone(), keycloak.verifier()).unwrap();
         Self {
-            router: app(&config, state),
+            router: app(&config, state.clone()),
+            state,
             db,
             keycloak,
         }

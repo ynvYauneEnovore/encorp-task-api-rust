@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 
-use encorp_task_api::{app, auth::TokenVerifier, config::Config, db, state::AppState};
+use encorp_task_api::{app, auth::TokenVerifier, config::Config, db, state::AppState, templates};
 use tokio::{net::TcpListener, signal};
 use tracing_subscriber::EnvFilter;
 
@@ -20,6 +20,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     db::MIGRATOR.run(&pool).await?;
 
     let state = AppState::new(&config, pool.clone(), TokenVerifier::new(&config.keycloak)?)?;
+    templates::schedule(state.clone());
     let realtime = state.realtime.clone();
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, config.port)).await?;
     tracing::info!(port = config.port, "WORKER API lista");
