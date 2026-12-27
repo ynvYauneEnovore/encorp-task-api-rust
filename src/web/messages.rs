@@ -397,7 +397,7 @@ async fn reply(
         )
     })?;
     let email = email::reply(
-        from,
+        (from, &state.web.brand),
         to,
         message.locale,
         &message.name,
@@ -427,7 +427,7 @@ mod tests {
 
     #[test]
     fn phones_need_digits() {
-        for value in ["+591 761 15022", "(3) 333-4444", "76115022"] {
+        for value in ["+591 700 00000", "(3) 333-4444", "70000000"] {
             assert!(phone(value.into()).is_ok(), "{value}");
         }
         for value in ["12345", "+-+-+-+-", "llámame 761", "1234567890123456"] {
