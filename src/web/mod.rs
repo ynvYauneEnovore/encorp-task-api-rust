@@ -10,7 +10,7 @@ mod posts;
 pub mod rebuild;
 mod site;
 mod spam;
-mod taxonomy;
+pub mod taxonomy;
 mod testimonials;
 
 use std::{sync::Arc, time::Duration};
