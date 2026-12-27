@@ -4,6 +4,7 @@ use std::{
 };
 
 use axum::{extract::FromRequestParts, http::request::Parts};
+use sqlx::MySqlPool;
 
 use super::{Permission, Role};
 use crate::{
@@ -99,13 +100,14 @@ fn select(
     }
 }
 
-impl FromRequestParts<AppState> for TenantContext {
-    type Rejection = AppError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
-        let user = CurrentUser::from_request_parts(parts, state).await?;
-        let requested = requested_tenant(parts)?;
-        let staff = staff::find_by_subject(&state.db, &user.subject)
+impl TenantContext {
+    /// Comprueba a qué organización entra la persona y con qué permisos.
+    pub async fn resolve(
+        db: &MySqlPool,
+        user: &CurrentUser,
+        requested: Option<Id>,
+    ) -> ApiResult<Self> {
+        let staff = staff::find_by_subject(db, &user.subject)
             .await?
             .ok_or_else(|| {
                 AppError::Forbidden(
@@ -113,9 +115,9 @@ impl FromRequestParts<AppState> for TenantContext {
                     "Tu usuario todavía no está registrado en WORKER.".into(),
                 )
             })?;
-        let memberships = staff::active_memberships(&state.db, staff.id).await?;
+        let memberships = staff::active_memberships(db, staff.id).await?;
 
-        let context = match select(memberships, requested)? {
+        Ok(match select(memberships, requested)? {
             Some(m) => Self {
                 tenant_id: m.tenant_id,
                 staff_id: staff.id,
@@ -134,8 +136,7 @@ impl FromRequestParts<AppState> for TenantContext {
             },
             None => match requested {
                 Some(tenant_id)
-                    if user.platform_admin
-                        && staff::tenant_exists(&state.db, tenant_id).await? =>
+                    if user.platform_admin && staff::tenant_exists(db, tenant_id).await? =>
                 {
                     Self {
                         tenant_id,
@@ -153,8 +154,16 @@ impl FromRequestParts<AppState> for TenantContext {
                     ));
                 }
             },
-        };
+        })
+    }
+}
 
+impl FromRequestParts<AppState> for TenantContext {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
+        let user = CurrentUser::from_request_parts(parts, state).await?;
+        let context = Self::resolve(&state.db, &user, requested_tenant(parts)?).await?;
         if let Some(slot) = parts.extensions.get::<TenantSlot>() {
             let _ = slot.0.set(context.tenant_id);
         }
