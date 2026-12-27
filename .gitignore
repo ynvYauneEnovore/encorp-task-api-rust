@@ -1,0 +1,9 @@
+/target
+.env
+*.sql.gz
+*.dump
+*.zip
+/dumps/
+# Los volcados de la base pueden traer datos reales: solo se versionan las migraciones.
+*.sql
+!/migrations/*.sql
