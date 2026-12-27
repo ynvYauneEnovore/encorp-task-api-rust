@@ -44,5 +44,8 @@ async fn publica_el_contrato_con_los_valores_que_responde(db: MySqlPool) {
     assert_eq!(schemas["Permission"]["enum"][0], "tenant:update");
     // Los comentarios de tareas y los del blog son tipos distintos.
     assert!(schemas["Comment"]["properties"]["content"].is_object());
+    for kind in ["Channel", "Format", "Taxonomy"] {
+        assert!(schemas[kind].is_object(), "falta {kind}");
+    }
     assert!(schemas["WebComment"].is_object() && schemas["NewWebComment"].is_object());
 }
