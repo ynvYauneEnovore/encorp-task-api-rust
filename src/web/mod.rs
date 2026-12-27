@@ -19,7 +19,7 @@ use lettre::{Address, message::Mailbox};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::{
-    config::{ConfigError, WebConfig},
+    config::{BrandConfig, ConfigError, WebConfig},
     error::{ApiResult, AppError},
     http::text,
     id::Id,
@@ -69,6 +69,7 @@ pub struct Web {
     outbox: Outbox,
     /// Buzón del equipo que recibe lo que llega desde el sitio.
     notify_email: Option<String>,
+    brand: BrandConfig,
     rebuild: Rebuild,
 }
 
@@ -86,6 +87,7 @@ impl Web {
             spam: SpamCheck::new(config.spam)?,
             outbox: Outbox::new(from),
             notify_email: config.notify_email,
+            brand: config.brand,
             reads: Arc::new(RateLimiter::new(60, Duration::from_secs(60))),
             rebuild: Rebuild::new(config.rebuild)?,
         })
