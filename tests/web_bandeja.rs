@@ -314,7 +314,7 @@ async fn recibe_agradece_y_responde_mensajes(db: MySqlPool) {
     );
     let (_, body) = api.act("ana", tenant, "GET", &detail, NOTHING).await;
     let html = body["data"]["html"].as_str().unwrap();
-    assert!(html.contains("data:image/png;base64,") && html.contains("Hola &lt;b&gt;"));
+    assert!(html.contains("Luz</strong>") && html.contains("Hola &lt;b&gt;"));
     let (_, body) = api
         .act("ana", tenant, "GET", "/v1/web/summary", NOTHING)
         .await;
