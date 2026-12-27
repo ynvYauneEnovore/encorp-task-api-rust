@@ -1,4 +1,5 @@
 pub mod access;
+pub mod audit;
 pub mod auth;
 pub mod config;
 pub mod db;
@@ -57,8 +58,11 @@ impl Modify for KeycloakSecurity {
 }
 
 pub fn app(config: &Config, state: AppState) -> Router {
+    // La autenticación corre primero y la auditoría después, ya con la persona conocida.
     let v1 = OpenApiRouter::new()
         .merge(me::router())
+        .merge(audit::router())
+        .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::authenticate,
