@@ -1,6 +1,9 @@
 use axum::{
     Json,
-    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
+    extract::{
+        multipart::{MultipartError, MultipartRejection},
+        rejection::{JsonRejection, PathRejection, QueryRejection},
+    },
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -23,6 +26,8 @@ pub enum AppError {
     NotFound(String),
     #[error("{1}")]
     Conflict(&'static str, String),
+    #[error("El archivo supera el tamaño permitido.")]
+    TooLarge,
     #[error("servicio de identidad no disponible")]
     IdentityUnavailable,
     #[error("error de base de datos")]
@@ -62,6 +67,7 @@ impl AppError {
             Self::Forbidden(code, _) => (StatusCode::FORBIDDEN, code),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Conflict(code, _) => (StatusCode::CONFLICT, code),
+            Self::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "file_too_large"),
             Self::IdentityUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable"),
             Self::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
         }
@@ -104,6 +110,21 @@ pub fn problem(status: StatusCode, code: &str, detail: String) -> Response {
 impl From<JsonRejection> for AppError {
     fn from(rejection: JsonRejection) -> Self {
         Self::BadRequest("invalid_body", rejection.body_text())
+    }
+}
+
+impl From<MultipartRejection> for AppError {
+    fn from(rejection: MultipartRejection) -> Self {
+        Self::BadRequest("invalid_body", rejection.body_text())
+    }
+}
+
+impl From<MultipartError> for AppError {
+    fn from(error: MultipartError) -> Self {
+        if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            return Self::TooLarge;
+        }
+        Self::BadRequest("invalid_body", error.body_text())
     }
 }
 
