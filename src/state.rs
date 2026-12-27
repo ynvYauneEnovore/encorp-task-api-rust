@@ -5,6 +5,7 @@ use sqlx::MySqlPool;
 use crate::{
     auth::TokenVerifier,
     config::{Config, ConfigError},
+    github::GithubClient,
     mail::Mailer,
     realtime::Realtime,
 };
@@ -15,6 +16,7 @@ pub struct AppState {
     pub verifier: Arc<TokenVerifier>,
     pub realtime: Realtime,
     pub mailer: Mailer,
+    pub github: GithubClient,
     pub app_url: Arc<str>,
 }
 
@@ -28,6 +30,7 @@ impl AppState {
         Ok(Self {
             realtime: Realtime::new(db.clone(), verifier.clone()),
             mailer: Mailer::new(config.smtp.as_ref())?,
+            github: GithubClient::new(config.github.clone())?,
             app_url: config.app_url.as_str().into(),
             db,
             verifier,

@@ -13,6 +13,16 @@ pub struct Config {
     pub app_url: String,
     /// `None` si no se configuró `SMTP_HOST`: no se envían correos.
     pub smtp: Option<SmtpConfig>,
+    pub github: GithubConfig,
+}
+
+#[derive(Clone)]
+pub struct GithubConfig {
+    pub api_url: String,
+    /// Sin token no se puede importar historial ni listar repositorios.
+    pub token: Option<String>,
+    /// Sin secreto se rechazan todos los webhooks.
+    pub webhook_secret: Option<String>,
 }
 
 #[derive(Clone)]
@@ -135,6 +145,12 @@ impl Config {
                 .trim_end_matches('/')
                 .to_owned(),
             smtp: smtp(get)?,
+            github: GithubConfig {
+                api_url: optional(get, "GITHUB_API_URL")
+                    .unwrap_or_else(|| "https://api.github.com".into()),
+                token: optional(get, "GITHUB_PAT"),
+                webhook_secret: optional(get, "GITHUB_WEBHOOK_SECRET"),
+            },
         })
     }
 }

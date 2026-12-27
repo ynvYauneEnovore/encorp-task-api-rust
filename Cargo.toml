@@ -6,6 +6,7 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
+aws-lc-rs = "1"
 axum = { version = "0.8", features = ["macros", "multipart"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
@@ -29,7 +30,6 @@ uuid = { version = "1", features = ["serde", "v4", "v7"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
-aws-lc-rs = "1"
 tower = { version = "0.5", features = ["util"] }
 tokio-tungstenite = "0.30.0"
 futures-util = "0.3.34"
