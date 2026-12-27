@@ -4,10 +4,12 @@
 macro_rules! text_enum {
     ($(#[$meta:meta])* pub enum $name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
         $(#[$meta])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         pub enum $name {
             $(#[serde(rename = $text)] $variant),+
         }
+
+        $crate::text_schema!($name: $($text),+);
 
         impl $name {
             pub const fn as_str(self) -> &'static str {
@@ -25,6 +27,24 @@ macro_rules! text_enum {
                 }
             }
         }
+    };
+}
+
+/// Documenta la enumeración con los textos que viajan en JSON. El derivado de
+/// utoipa no lee un `rename` que llega desde una macro y publicaría el nombre interno.
+#[macro_export]
+macro_rules! text_schema {
+    ($name:ident: $($text:literal),+) => {
+        impl utoipa::PartialSchema for $name {
+            fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+                utoipa::openapi::ObjectBuilder::new()
+                    .schema_type(utoipa::openapi::schema::Type::String)
+                    .enum_values(Some([$($text),+]))
+                    .into()
+            }
+        }
+
+        impl utoipa::ToSchema for $name {}
     };
 }
 
