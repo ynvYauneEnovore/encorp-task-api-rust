@@ -1,16 +1,17 @@
 use std::{collections::BTreeSet, str::FromStr};
 
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 
-use crate::text_enum;
+use crate::{text_enum, text_schema};
 
 macro_rules! permissions {
     ($($variant:ident => $name:literal),+ $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
         pub enum Permission {
             $(#[serde(rename = $name)] $variant),+
         }
+
+        text_schema!(Permission: $($name),+);
 
         impl Permission {
             pub const ALL: &'static [Permission] = &[$(Permission::$variant),+];

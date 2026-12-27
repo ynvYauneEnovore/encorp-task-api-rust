@@ -58,6 +58,7 @@ pub struct SiteComment {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[schema(as = NewWebComment)]
 pub struct NewComment {
     name: String,
     /// No se publica.
@@ -71,6 +72,7 @@ pub struct NewComment {
 }
 
 #[derive(Serialize, ToSchema, FromRow)]
+#[schema(as = WebComment)]
 pub struct Comment {
     pub id: Id,
     pub post_id: Id,
