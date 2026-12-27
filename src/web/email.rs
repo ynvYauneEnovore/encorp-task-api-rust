@@ -4,12 +4,10 @@ use lettre::message::Mailbox;
 
 use super::WebLocale;
 use crate::{
+    config::BrandConfig,
     id::Id,
     mail::{Email, escape},
 };
-
-const LOGO: &[u8] = include_bytes!("logo.png");
-const WHATSAPP: &str = "https://wa.me/59176115022";
 
 struct Copy {
     subject: &'static str,
@@ -26,16 +24,15 @@ struct Copy {
     whatsapp: &'static str,
     bye: &'static str,
     team: &'static str,
-    tagline: &'static str,
     why: &'static str,
     original: &'static str,
 }
 
 const ES: Copy = Copy {
-    subject: "Recibimos su solicitud | OpenRed",
+    subject: "Recibimos su solicitud | {brand}",
     hello: "Estimado/a",
     hello_plain: "Estimado cliente",
-    title: "Gracias por confiar en OpenRed",
+    title: "Gracias por confiar en {brand}",
     lead: "Su solicitud fue recibida y ya está en manos de nuestro equipo.",
     body: "Agradecemos su interés en nuestros servicios. Un especialista revisará su solicitud y se comunicará con usted en breve.",
     reference: "N.º de solicitud",
@@ -46,20 +43,19 @@ const ES: Copy = Copy {
         "Nos comunicamos con usted para conocer los detalles.",
         "Le presentamos una propuesta con alcance, etapas y tiempos.",
     ],
-    more: "¿Desea agregar información? Responda a este correo o escríbanos por WhatsApp.",
+    more: "¿Desea agregar información? Responda a este correo.",
     whatsapp: "Escribir por WhatsApp",
     bye: "Atentamente,",
     team: "Equipo de Soporte",
-    tagline: "Plataformas web, aplicaciones móviles y sistemas de gestión",
-    why: "Recibe este correo porque se usó esta dirección en el formulario de openredsrl.com. Si no fue usted, puede ignorarlo.",
+    why: "Recibe este correo porque se usó esta dirección en el formulario de nuestro sitio. Si no fue usted, puede ignorarlo.",
     original: "Su mensaje",
 };
 
 const EN: Copy = Copy {
-    subject: "We received your request | OpenRed",
+    subject: "We received your request | {brand}",
     hello: "Dear",
     hello_plain: "Dear customer",
-    title: "Thank you for trusting OpenRed",
+    title: "Thank you for trusting {brand}",
     lead: "Your request has been received and is now with our team.",
     body: "We appreciate your interest in our services. A specialist will review your request and contact you shortly.",
     reference: "Request no.",
@@ -70,20 +66,19 @@ const EN: Copy = Copy {
         "We contact you to go over the details.",
         "We present a proposal with scope, stages and timeline.",
     ],
-    more: "Would you like to add information? Reply to this email or write to us on WhatsApp.",
+    more: "Would you like to add information? Reply to this email.",
     whatsapp: "Message us on WhatsApp",
     bye: "Sincerely,",
     team: "Support Team",
-    tagline: "Web platforms, mobile apps and management systems",
-    why: "You are receiving this email because this address was used in the form at openredsrl.com. If it was not you, you can ignore it.",
+    why: "You are receiving this email because this address was used in the form on our website. If it was not you, you can ignore it.",
     original: "Your message",
 };
 
 const PT: Copy = Copy {
-    subject: "Recebemos a sua solicitação | OpenRed",
+    subject: "Recebemos a sua solicitação | {brand}",
     hello: "Prezado(a)",
     hello_plain: "Prezado cliente",
-    title: "Obrigado por confiar na OpenRed",
+    title: "Obrigado por confiar em {brand}",
     lead: "A sua solicitação foi recebida e já está com a nossa equipe.",
     body: "Agradecemos o seu interesse em nossos serviços. Um especialista analisará a sua solicitação e entrará em contato em breve.",
     reference: "N.º da solicitação",
@@ -94,17 +89,16 @@ const PT: Copy = Copy {
         "Entramos em contato para conhecer os detalhes.",
         "Apresentamos uma proposta com escopo, etapas e prazos.",
     ],
-    more: "Deseja acrescentar informações? Responda a este e-mail ou escreva para nós no WhatsApp.",
+    more: "Deseja acrescentar informações? Responda a este e-mail.",
     whatsapp: "Escrever no WhatsApp",
     bye: "Atenciosamente,",
     team: "Equipe de Suporte",
-    tagline: "Plataformas web, aplicativos móveis e sistemas de gestão",
-    why: "Você recebeu este e-mail porque este endereço foi usado no formulário de openredsrl.com. Se não foi você, pode ignorá-lo.",
+    why: "Você recebeu este e-mail porque este endereço foi usado no formulário do nosso site. Se não foi você, pode ignorá-lo.",
     original: "Sua mensagem",
 };
 
 const FR: Copy = Copy {
-    subject: "Nous avons reçu votre demande | OpenRed",
+    subject: "Nous avons reçu votre demande | {brand}",
     hello: "Bonjour",
     hello_plain: "Bonjour",
     title: "Merci de votre confiance",
@@ -118,17 +112,16 @@ const FR: Copy = Copy {
         "Nous vous contactons pour préciser les détails.",
         "Nous vous présentons une proposition avec périmètre, étapes et délais.",
     ],
-    more: "Vous souhaitez ajouter une information ? Répondez à cet e-mail ou écrivez-nous sur WhatsApp.",
+    more: "Vous souhaitez ajouter une information ? Répondez à cet e-mail.",
     whatsapp: "Écrire sur WhatsApp",
     bye: "Cordialement,",
     team: "Équipe Support",
-    tagline: "Plateformes web, applications mobiles et systèmes de gestion",
-    why: "Vous recevez cet e-mail car cette adresse a été utilisée dans le formulaire de openredsrl.com. Si ce n’était pas vous, ignorez-le.",
+    why: "Vous recevez cet e-mail car cette adresse a été utilisée dans le formulaire de notre site. Si ce n’était pas vous, ignorez-le.",
     original: "Votre message",
 };
 
 const DE: Copy = Copy {
-    subject: "Wir haben Ihre Anfrage erhalten | OpenRed",
+    subject: "Wir haben Ihre Anfrage erhalten | {brand}",
     hello: "Guten Tag",
     hello_plain: "Guten Tag",
     title: "Vielen Dank für Ihr Vertrauen",
@@ -142,12 +135,11 @@ const DE: Copy = Copy {
         "Wir kontaktieren Sie, um die Details zu klären.",
         "Wir legen Ihnen ein Angebot mit Umfang, Etappen und Zeitplan vor.",
     ],
-    more: "Möchten Sie etwas ergänzen? Antworten Sie auf diese E-Mail oder schreiben Sie uns per WhatsApp.",
+    more: "Möchten Sie etwas ergänzen? Antworten Sie auf diese E-Mail.",
     whatsapp: "Per WhatsApp schreiben",
     bye: "Mit freundlichen Grüßen",
     team: "Support-Team",
-    tagline: "Webplattformen, mobile Apps und Managementsysteme",
-    why: "Sie erhalten diese E-Mail, weil diese Adresse im Formular auf openredsrl.com verwendet wurde. Falls Sie das nicht waren, ignorieren Sie sie bitte.",
+    why: "Sie erhalten diese E-Mail, weil diese Adresse im Formular auf unserer Website verwendet wurde. Falls Sie das nicht waren, ignorieren Sie sie bitte.",
     original: "Ihre Nachricht",
 };
 
@@ -164,12 +156,42 @@ fn copy(locale: WebLocale) -> &'static Copy {
 /// Partes de la plantilla común. Todas llegan ya escapadas.
 struct Layout<'a> {
     locale: WebLocale,
+    brand: &'a BrandConfig,
     subject: &'a str,
     title: &'a str,
     lead: Option<&'a str>,
     note: Option<&'a str>,
     /// Filas `<tr>` del cuerpo.
     rows: String,
+}
+
+/// Marca al pie del correo: nombre, contacto y sitio, los que estén configurados.
+fn signature(brand: &BrandConfig) -> String {
+    let mut html = format!(
+        r#"<strong style="color:#001a4d;">{}</strong>"#,
+        escape(&brand.name)
+    );
+    if let Some(contact) = &brand.contact {
+        html += &format!("<br>{}", escape(contact));
+    }
+    if let Some(url) = &brand.url {
+        let label = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+        html += &format!(
+            r#"<br><a href="{}" style="color:#003399;">{}</a>"#,
+            escape(url),
+            escape(label)
+        );
+    }
+    html
+}
+
+/// Firma del texto sin formato.
+fn plain_signature(copy: &Copy, brand: &BrandConfig) -> String {
+    let url = brand
+        .url
+        .as_ref()
+        .map_or_else(String::new, |url| format!("\n{url}"));
+    format!("{}\n{}\n{}{url}", copy.bye, copy.team, brand.name)
 }
 
 fn render(layout: &Layout) -> String {
@@ -185,24 +207,18 @@ fn render(layout: &Layout) -> String {
 <body style="margin:0;padding:0;background-color:#e9edf5;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#e9edf5"><tr><td align="center" style="padding:32px 12px;">
 <table role="presentation" width="620" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:620px;background-color:#ffffff;font-family:Inter,'Segoe UI',Helvetica,Arial,sans-serif;color:#0a0f1c;">
-<tr><td bgcolor="#001a4d" style="background-color:#001a4d;padding:30px 40px 0 40px;"><img src="cid:logo" width="170" alt="OpenRed S.R.L." style="display:block;border:0;width:170px;height:auto;color:#ffffff;font-size:22px;font-weight:700;"></td></tr>
+<tr><td bgcolor="#001a4d" style="background-color:#001a4d;padding:30px 40px 0 40px;"><p style="margin:0;font-size:20px;line-height:26px;font-weight:700;color:#ffffff;">{brand}</p></td></tr>
 <tr><td bgcolor="#001a4d" style="background-color:#001a4d;padding:32px 40px 36px 40px;"><p style="margin:0;font-size:28px;line-height:36px;font-weight:700;color:#ffffff;">{title}</p>{lead}</td></tr>
 {rows}
-<tr><td bgcolor="#f3f6fc" style="background-color:#f3f6fc;padding:26px 40px 28px 40px;font-size:13px;line-height:21px;color:#56607a;"><strong style="color:#001a4d;">OpenRed S.R.L.</strong><br>{tagline}<br>Av. Grigota y 3er Anillo Interno, Santa Cruz de la Sierra, Bolivia<br><a href="https://openredsrl.com" style="color:#003399;">openredsrl.com</a> &nbsp;&nbsp; +591 761 15022{note}</td></tr>
+<tr><td bgcolor="#f3f6fc" style="background-color:#f3f6fc;padding:26px 40px 28px 40px;font-size:13px;line-height:21px;color:#56607a;">{signature}{note}</td></tr>
 </table></td></tr></table></body></html>"##,
         lang = layout.locale.as_str(),
         subject = layout.subject,
         title = layout.title,
         rows = layout.rows,
-        tagline = copy(layout.locale).tagline,
+        brand = escape(&layout.brand.name),
+        signature = signature(layout.brand),
     )
-}
-
-/// Muestra el logo incluido en el correo cuando se lee desde el panel.
-pub fn with_embedded_logo(html: &str) -> String {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    let logo = format!("data:image/png;base64,{}", STANDARD.encode(LOGO));
-    html.replacen("cid:logo", &logo, 1)
 }
 
 /// Texto recibido que se puede repetir en un correo automático: solo lo que parece un nombre.
@@ -218,7 +234,7 @@ fn safe_label(value: &str) -> Option<String> {
 
 /// Agradecimiento automático a quien escribió desde el sitio.
 pub fn thanks(
-    from: Mailbox,
+    (from, brand): (Mailbox, &BrandConfig),
     to: String,
     locale: WebLocale,
     id: Id,
@@ -252,39 +268,48 @@ pub fn thanks(
             r##"<tr><td width="44" valign="top" style="padding:3px 0 18px 0;font-size:15px;line-height:24px;font-weight:700;color:#003399;">{number}.</td><td valign="top" style="padding:3px 0 18px 0;font-size:15px;line-height:24px;color:#0a0f1c;">{step}</td></tr>"##
         );
     }
-    text += &format!(
-        "\n{}\nWhatsApp: {WHATSAPP}\n\n{}\n{}\nOpenRed S.R.L.\nhttps://openredsrl.com\n\n{}",
-        copy.more, copy.bye, copy.team, copy.why
-    );
+    text += &format!("\n{}\n", copy.more);
+    let mut button = String::new();
+    if let Some(link) = &brand.whatsapp {
+        text += &format!("WhatsApp: {link}\n");
+        button = format!(
+            r##"<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#003399" style="background-color:#003399;border-radius:6px;"><a href="{}" style="display:inline-block;padding:15px 30px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;">{}</a></td></tr></table>"##,
+            escape(link),
+            copy.whatsapp
+        );
+    }
+    text += &format!("\n{}\n\n{}", plain_signature(copy, brand), copy.why);
+    let subject = copy.subject.replace("{brand}", &brand.name);
+    let title = escape(&copy.title.replace("{brand}", &brand.name));
     let rows = format!(
         r##"<tr><td style="padding:38px 40px 0 40px;font-size:16px;line-height:26px;"><p style="margin:0 0 14px 0;font-weight:700;">{hello}:</p><p style="margin:0;">{body}</p></td></tr>
 <tr><td style="padding:26px 40px 0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:2px solid #003399;border-bottom:1px solid #dfe4ee;">{detail_rows}</table></td></tr>
 <tr><td style="padding:34px 40px 0 40px;"><p style="margin:0 0 20px 0;font-size:19px;line-height:26px;font-weight:700;color:#001a4d;">{next}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{step_rows}</table></td></tr>
-<tr><td style="padding:12px 40px 0 40px;"><p style="margin:0 0 18px 0;font-size:15px;line-height:24px;">{more}</p><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#003399" style="background-color:#003399;border-radius:6px;"><a href="{WHATSAPP}" style="display:inline-block;padding:15px 30px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;">{whatsapp}</a></td></tr></table></td></tr>
-<tr><td style="padding:34px 40px 40px 40px;font-size:15px;line-height:24px;">{bye}<br><strong>{team}</strong><br>OpenRed S.R.L.</td></tr>"##,
+<tr><td style="padding:12px 40px 0 40px;"><p style="margin:0 0 18px 0;font-size:15px;line-height:24px;">{more}</p>{button}</td></tr>
+<tr><td style="padding:34px 40px 40px 40px;font-size:15px;line-height:24px;">{bye}<br><strong>{team}</strong><br>{brand}</td></tr>"##,
         hello = escape(&hello),
         body = copy.body,
         next = copy.next_title,
         more = copy.more,
-        whatsapp = copy.whatsapp,
         bye = copy.bye,
         team = copy.team,
+        brand = escape(&brand.name),
     );
     let html = render(&Layout {
         locale,
-        subject: copy.subject,
-        title: copy.title,
+        brand,
+        subject: &escape(&subject),
+        title: &title,
         lead: Some(copy.lead),
         note: Some(copy.why),
         rows,
     });
     Email {
         to,
-        subject: copy.subject.to_owned(),
+        subject,
         text,
         html,
         from: Some(from),
-        logo: Some(LOGO),
         automatic: true,
         save_copy: true,
     }
@@ -292,7 +317,7 @@ pub fn thanks(
 
 /// Respuesta escrita por el equipo, con el mensaje original al pie.
 pub fn reply(
-    from: Mailbox,
+    (from, brand): (Mailbox, &BrandConfig),
     to: String,
     locale: WebLocale,
     name: &str,
@@ -302,17 +327,15 @@ pub fn reply(
     let copy = copy(locale);
     let hello = format!("{} {name}:", copy.hello);
     let lines = |value: &str| escape(value).replace("\r\n", "<br>").replace('\n', "<br>");
-    let mut text = format!(
-        "{hello}\n\n{content}\n\n{}\n{}\nOpenRed S.R.L.\nhttps://openredsrl.com",
-        copy.bye, copy.team
-    );
+    let mut text = format!("{hello}\n\n{content}\n\n{}", plain_signature(copy, brand));
     let mut rows = format!(
         r#"<tr><td style="padding:36px 40px 0 40px;font-size:16px;line-height:26px;"><p style="margin:0 0 14px 0;font-weight:700;">{}</p><p style="margin:0;">{}</p></td></tr>
-<tr><td style="padding:30px 40px 34px 40px;font-size:15px;line-height:24px;">{}<br><strong>{}</strong><br>OpenRed S.R.L.</td></tr>"#,
+<tr><td style="padding:30px 40px 34px 40px;font-size:15px;line-height:24px;">{}<br><strong>{}</strong><br>{}</td></tr>"#,
         escape(&hello),
         lines(content),
         copy.bye,
-        copy.team
+        copy.team,
+        escape(&brand.name)
     );
     if let Some(original) = original {
         text += &format!("\n\n{}:\n{original}", copy.original);
@@ -325,6 +348,7 @@ pub fn reply(
     let title = escape(&subject);
     let html = render(&Layout {
         locale,
+        brand,
         subject: &title,
         title: &title,
         lead: None,
@@ -337,7 +361,6 @@ pub fn reply(
         text,
         html,
         from: Some(from),
-        logo: Some(LOGO),
         automatic: false,
         save_copy: true,
     }
@@ -378,12 +401,47 @@ mod tests {
         "Equipo <hola@example.com>".parse().unwrap()
     }
 
+    fn brand() -> BrandConfig {
+        BrandConfig {
+            name: "Luz & Co".into(),
+            url: Some("https://luz.test".into()),
+            whatsapp: Some("https://wa.me/59170000000".into()),
+            contact: Some("Calle 1, La Paz".into()),
+        }
+    }
+
+    #[test]
+    fn shows_only_the_configured_brand() {
+        let build = |brand: &BrandConfig| {
+            let to = "a@b.c".into();
+            thanks((from(), brand), to, WebLocale::Es, Id::new(), "Ana", None)
+        };
+        let full = build(&brand());
+        assert_eq!(full.subject, "Recibimos su solicitud | Luz & Co");
+        assert!(full.html.contains("Gracias por confiar en Luz &amp; Co"));
+        for shown in ["https://luz.test", "wa.me/59170000000"] {
+            assert!(
+                full.html.contains(shown) && full.text.contains(shown),
+                "{shown}"
+            );
+        }
+        assert!(full.html.contains("Calle 1, La Paz"));
+        let bare = build(&BrandConfig {
+            name: "Luz".into(),
+            url: None,
+            whatsapp: None,
+            contact: None,
+        });
+        assert!(!bare.html.contains("href=") && !bare.text.contains("WhatsApp"));
+        assert!(!bare.html.contains("{brand}") && !bare.subject.contains('{'));
+    }
+
     #[test]
     fn automatic_mail_never_repeats_links() {
         let service = Some("gratis.example.com");
         let build = |name| {
             thanks(
-                from(),
+                (from(), &brand()),
                 "a@b.c".into(),
                 WebLocale::En,
                 Id::new(),
@@ -406,7 +464,7 @@ mod tests {
     fn replies_escape_what_people_write() {
         let content = ("Re <b>".to_owned(), "uno\ndos <script>");
         let mail = reply(
-            from(),
+            (from(), &brand()),
             "a@b.c".into(),
             WebLocale::Es,
             "Ana & Co",
@@ -416,6 +474,5 @@ mod tests {
         assert!(mail.html.contains("uno<br>dos &lt;script&gt;"));
         assert!(mail.html.contains("Ana &amp; Co") && mail.html.contains("&lt;i&gt;hola"));
         assert_eq!(mail.subject, "Re <b>");
-        assert!(with_embedded_logo(&mail.html).contains("data:image/png;base64,iVBOR"));
     }
 }
