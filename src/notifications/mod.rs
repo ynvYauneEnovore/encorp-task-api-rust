@@ -15,6 +15,7 @@ use crate::{
     http::{Data, Page, Paging, Path, Query},
     id::Id,
     preferences::Locale,
+    push::{Message, PushEvent},
     staff,
     state::AppState,
     tasks::Task,
@@ -170,6 +171,21 @@ async fn deliver(
             .realtime
             .staff(recipient.id, "notification", payload)
             .await;
+    }
+
+    for locale in [Locale::Es, Locale::En] {
+        let staff = recipients
+            .iter()
+            .filter(|recipient| recipient.locale == locale)
+            .map(|recipient| recipient.id)
+            .collect();
+        let message = Message {
+            event: PushEvent::TaskMine,
+            title: email::headline(locale, kind, &actor.name, &task.reference),
+            body: task.title.clone(),
+            data: json!({ "screen": "task", "task_id": task.id, "project_id": task.project_id }),
+        };
+        state.push.send(&state.db, staff, message);
     }
 
     let link = format!(
