@@ -56,6 +56,8 @@ use crate::{config::Config, state::AppState};
 
 #[derive(OpenApi)]
 #[openapi(
+    // Solo aparecen en parámetros, y utoipa no los registra por su cuenta.
+    components(schemas(notifications::Channel, reports::Format, web::taxonomy::Taxonomy)),
     info(title = "WORKER API", description = "Tareas, proyectos y contenido web de WORKER."),
     modifiers(&KeycloakSecurity)
 )]
