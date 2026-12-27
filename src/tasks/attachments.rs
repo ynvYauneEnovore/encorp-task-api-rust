@@ -135,7 +135,7 @@ pub async fn upload(
 ) -> ApiResult<(StatusCode, Json<Data<Attachment>>)> {
     tenant.require(Permission::TaskUpdate)?;
     let uploader = tenant.membership()?;
-    super::find(&state.db, &tenant, task_id).await?;
+    let task = super::find(&state.db, &tenant, task_id).await?;
     let file = form.file(MAX_BYTES).await?;
     let mime_type = file
         .mime
@@ -159,6 +159,16 @@ pub async fn upload(
         .bind(id)
         .fetch_one(&state.db)
         .await?;
+    super::announce(
+        &state,
+        &tenant,
+        "task_attachment",
+        task_id,
+        task.project_id,
+        "created",
+        &[],
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(Data { data })))
 }
 
@@ -207,7 +217,7 @@ pub async fn remove(
     Path((task_id, id)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     tenant.require(Permission::TaskRead)?;
-    super::find(&state.db, &tenant, task_id).await?;
+    let task = super::find(&state.db, &tenant, task_id).await?;
     let uploader: Id = sqlx::query_scalar(
         "SELECT uploader_membership_id FROM task_attachments WHERE id = ? AND task_id = ?",
     )
@@ -221,6 +231,16 @@ pub async fn remove(
         .bind(id)
         .execute(&state.db)
         .await?;
+    super::announce(
+        &state,
+        &tenant,
+        "task_attachment",
+        task_id,
+        task.project_id,
+        "deleted",
+        &[],
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 

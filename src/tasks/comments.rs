@@ -75,7 +75,7 @@ pub async fn create(
 ) -> ApiResult<(StatusCode, Json<Data<Comment>>)> {
     tenant.require(Permission::CommentCreate)?;
     let author = tenant.membership()?;
-    super::find(&state.db, &tenant, task_id).await?;
+    let task = super::find(&state.db, &tenant, task_id).await?;
     let id = Id::new();
     sqlx::query(
         "INSERT INTO task_comments (id, task_id, author_membership_id, content) VALUES (?, ?, ?, ?)",
@@ -90,6 +90,16 @@ pub async fn create(
         .bind(id)
         .fetch_one(&state.db)
         .await?;
+    super::announce(
+        &state,
+        &tenant,
+        "task_comment",
+        task_id,
+        task.project_id,
+        "created",
+        &[],
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(Data { data })))
 }
 
@@ -103,7 +113,7 @@ pub async fn remove(
     Path((task_id, id)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     tenant.require(Permission::TaskRead)?;
-    super::find(&state.db, &tenant, task_id).await?;
+    let task = super::find(&state.db, &tenant, task_id).await?;
     let author: Id = sqlx::query_scalar(
         "SELECT author_membership_id FROM task_comments WHERE id = ? AND task_id = ?",
     )
@@ -117,5 +127,15 @@ pub async fn remove(
         .bind(id)
         .execute(&state.db)
         .await?;
+    super::announce(
+        &state,
+        &tenant,
+        "task_comment",
+        task_id,
+        task.project_id,
+        "deleted",
+        &[],
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }

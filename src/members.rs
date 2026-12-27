@@ -247,6 +247,7 @@ async fn update(
     }
     tx.commit().await?;
     let data = find(&state.db, tenant.tenant_id, id).await?;
+    state.realtime.disconnect(data.staff_id).await;
     Ok(Json(Data { data }))
 }
 
@@ -260,7 +261,7 @@ async fn remove(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     tenant.require(Permission::MembershipManage)?;
-    find(&state.db, tenant.tenant_id, id).await?;
+    let member = find(&state.db, tenant.tenant_id, id).await?;
     let mut tx = state.db.begin().await?;
     ensure_other_admin(&mut tx, tenant.tenant_id, id).await?;
     sqlx::query("UPDATE memberships SET is_active = 0 WHERE id = ? AND tenant_id = ?")
@@ -269,5 +270,6 @@ async fn remove(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    state.realtime.disconnect(member.staff_id).await;
     Ok(StatusCode::NO_CONTENT)
 }

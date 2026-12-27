@@ -13,6 +13,7 @@ pub mod members;
 pub mod milestones;
 pub mod preferences;
 pub mod projects;
+pub mod realtime;
 pub mod staff;
 pub mod state;
 pub mod tasks;
@@ -115,6 +116,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .expose_headers([request_id.clone()])
         .allow_credentials(true);
 
+    let realtime = state.realtime.layer();
     router
         .merge(health::router())
         .with_state(state)
@@ -139,6 +141,8 @@ pub fn app(config: &Config, state: AppState) -> Router {
             StatusCode::GATEWAY_TIMEOUT,
             config.request_timeout,
         ))
+        // Fuera del límite de tiempo: estas conexiones quedan abiertas.
+        .layer(realtime)
         .layer(cors)
         .layer(PropagateRequestIdLayer::new(request_id.clone()))
         .layer(TraceLayer::new_for_http())

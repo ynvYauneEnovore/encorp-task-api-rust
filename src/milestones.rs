@@ -1,6 +1,7 @@
 use axum::{Json, extract::State, http::StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::{AssertSqlSafe, FromRow, MySqlPool};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -85,6 +86,14 @@ async fn find(db: &MySqlPool, tenant: &TenantContext, id: Id) -> ApiResult<Miles
     Ok(milestone)
 }
 
+async fn announce(state: &AppState, tenant: &TenantContext, id: Id, project: Id, action: &str) {
+    let payload = json!({ "milestone_id": id, "project_id": project, "action": action });
+    state
+        .realtime
+        .tenant(tenant.tenant_id, "milestone_updated", payload)
+        .await;
+}
+
 fn description(value: Option<String>) -> ApiResult<Option<String>> {
     match value.filter(|v| !v.trim().is_empty()) {
         Some(value) => text("description", &value, 5000).map(Some),
@@ -150,6 +159,7 @@ async fn create(
     .execute(&state.db)
     .await?;
     let data = find(&state.db, &tenant, id).await?;
+    announce(&state, &tenant, id, project_id, "created").await;
     Ok((StatusCode::CREATED, Json(Data { data })))
 }
 
@@ -180,6 +190,7 @@ async fn update(
     .execute(&state.db)
     .await?;
     let data = find(&state.db, &tenant, id).await?;
+    announce(&state, &tenant, id, data.project_id, "updated").await;
     Ok(Json(Data { data }))
 }
 
@@ -193,10 +204,11 @@ async fn remove(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     tenant.require(Permission::ProjectUpdate)?;
-    find(&state.db, &tenant, id).await?;
+    let project = find(&state.db, &tenant, id).await?.project_id;
     sqlx::query("DELETE FROM milestones WHERE id = ?")
         .bind(id)
         .execute(&state.db)
         .await?;
+    announce(&state, &tenant, id, project, "deleted").await;
     Ok(StatusCode::NO_CONTENT)
 }

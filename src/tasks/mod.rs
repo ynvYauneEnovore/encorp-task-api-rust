@@ -10,6 +10,7 @@ use axum::{
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::{Executor, FromRow, MySql, MySqlPool, QueryBuilder, types::Json as JsonText};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{
@@ -280,6 +281,27 @@ where
         .ok_or_else(|| AppError::NotFound("La tarea no existe.".into()))
 }
 
+/// Avisa a la organización de que algo cambió en una tarea.
+async fn announce(
+    state: &AppState,
+    actor: &TenantContext,
+    event: &str,
+    task: Id,
+    project: Id,
+    action: &str,
+    changes: &[&str],
+) {
+    let payload = json!({
+        "task_id": task,
+        "project_id": project,
+        "action": action,
+        "changes": changes,
+        "actor_staff_id": actor.staff_id,
+        "actor_name": actor.staff_name,
+    });
+    state.realtime.tenant(actor.tenant_id, event, payload).await;
+}
+
 fn description(value: Option<String>) -> ApiResult<Option<String>> {
     match value.filter(|v| !v.trim().is_empty()) {
         Some(value) => text("description", &value, 100_000).map(Some),
@@ -457,6 +479,16 @@ async fn create(
     history::record(&mut tx, &tenant, id, "CREATED", Change::default()).await?;
     let data = find(&mut *tx, &tenant, id).await?;
     tx.commit().await?;
+    announce(
+        &state,
+        &tenant,
+        "task_updated",
+        id,
+        data.project_id,
+        "created",
+        &[],
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(Data { data })))
 }
 
@@ -526,10 +558,24 @@ async fn update(
     let mut query = from_tasks(COLUMNS, tenant.tenant_id);
     query.push(" AND t.id = ").push_bind(id);
     let data: Task = query.build_query_as().fetch_one(&mut *tx).await?;
+    let mut changed = Vec::new();
     for change in history::diff(&before, &data) {
+        changed.extend(change.field);
         history::record(&mut tx, &tenant, id, "FIELD", change).await?;
     }
     tx.commit().await?;
+    if !changed.is_empty() {
+        announce(
+            &state,
+            &tenant,
+            "task_updated",
+            id,
+            data.project_id,
+            "updated",
+            &changed,
+        )
+        .await;
+    }
     Ok(Json(Data { data }))
 }
 
@@ -543,7 +589,7 @@ async fn remove(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     tenant.require(Permission::TaskDelete)?;
-    find(&state.db, &tenant, id).await?;
+    let project = find(&state.db, &tenant, id).await?.project_id;
     let mut tx = state.db.begin().await?;
     let ids: Vec<Id> = sqlx::query_scalar(
         "SELECT id FROM tasks WHERE (id = ? OR parent_task_id = ?) AND deleted_at IS NULL FOR UPDATE",
@@ -552,7 +598,7 @@ async fn remove(
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
-    for task in ids {
+    for &task in &ids {
         sqlx::query("UPDATE tasks SET deleted_at = NOW() WHERE id = ?")
             .bind(task)
             .execute(&mut *tx)
@@ -566,6 +612,18 @@ async fn remove(
         history::record(&mut tx, &tenant, task, "DELETED", Change::default()).await?;
     }
     tx.commit().await?;
+    for task in ids {
+        announce(
+            &state,
+            &tenant,
+            "task_updated",
+            task,
+            project,
+            "deleted",
+            &[],
+        )
+        .await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
