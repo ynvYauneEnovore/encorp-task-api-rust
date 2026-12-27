@@ -60,37 +60,35 @@ async fn avisa_a_los_telefonos_de_quien_corresponde(db: MySqlPool) {
         api.act(who, tenant, "PUT", "/v1/me/devices", body).await.0
     };
     assert_eq!(link("beto", "cualquiera").await, StatusCode::BAD_REQUEST);
-    assert_eq!(link("beto", BETO).await, StatusCode::NO_CONTENT);
+    for (who, token) in [("beto", BETO), ("caro", CARO)] {
+        assert_eq!(link(who, token).await, StatusCode::NO_CONTENT);
+    }
     let create = async |assignee: Value| {
         let body = json!({ "project_id": web, "title": "Una", "assigned_membership_id": assignee });
         api.created("ana", tenant, "/v1/tasks", body).await
     };
 
-    // A quien se le asigna le llega solo su aviso, con el sonido que eligió.
+    // A quien se le asigna le llega su aviso, con el sonido que eligió; al resto, el general.
     create(json!(beto)).await;
-    let message = next(&mut expo).await;
+    let mut messages = [next(&mut expo).await, next(&mut expo).await];
+    messages.sort_by_key(|m| m["to"] == CARO);
+    let [mine, team] = &messages;
     assert_eq!(
-        (&message["to"], &message["channelId"]),
+        (&mine["to"], &mine["channelId"]),
         (&json!(BETO), &json!("w_task_mine_gota"))
     );
     assert!(
-        message["title"]
-            .as_str()
-            .unwrap()
-            .ends_with("te asignó WEB-1"),
-        "{message}"
+        mine["title"].as_str().unwrap().ends_with("te asignó WEB-1"),
+        "{mine}"
+    );
+    assert_eq!(
+        (&team["to"], &team["title"]),
+        (&json!(CARO), &json!("Nueva tarea: WEB-1"))
     );
 
-    // El resto del equipo recibe el general. El teléfono desinstalado se olvida.
-    link("caro", CARO).await;
-    create(Value::Null).await;
-    let messages = [next(&mut expo).await, next(&mut expo).await];
-    assert!(
-        messages.iter().all(|m| m["title"] == "Nueva tarea: WEB-2"),
-        "{messages:?}"
-    );
+    // El teléfono desinstalado se olvida.
     let mut left = Vec::new();
-    for _ in 0..50 {
+    for _ in 0..100 {
         left = sqlx::query_scalar::<_, String>("SELECT token FROM mobile_push_devices")
             .fetch_all(&api.db)
             .await
@@ -101,6 +99,14 @@ async fn avisa_a_los_telefonos_de_quien_corresponde(db: MySqlPool) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(left, [BETO]);
+
+    // Lo siguiente que recibe Beto es la tarea nueva: de la suya no le llegó también el general.
+    create(Value::Null).await;
+    let message = next(&mut expo).await;
+    assert_eq!(
+        (&message["to"], &message["title"]),
+        (&json!(BETO), &json!("Nueva tarea: WEB-2"))
+    );
 
     // Nadie más puede desvincular el teléfono de Beto.
     let body = json!({ "token": BETO });
