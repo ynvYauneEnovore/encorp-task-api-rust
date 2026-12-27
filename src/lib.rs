@@ -33,9 +33,10 @@ pub mod web;
 pub mod work_sessions;
 
 use axum::{
-    Router,
+    Json, Router,
     http::{HeaderName, HeaderValue, Method, StatusCode, header},
     middleware,
+    routing::get,
 };
 use tower_http::{
     catch_panic::CatchPanicLayer,
@@ -139,10 +140,12 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .allow_credentials(true);
 
     let realtime = state.realtime.layer();
+    let contract = Json(api.clone());
     router
         .merge(health::router())
         .with_state(state)
         .merge(Scalar::with_url("/reference", api))
+        .route("/openapi.json", get(async || contract))
         .fallback(|| async {
             error::problem(
                 StatusCode::NOT_FOUND,
