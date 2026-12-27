@@ -1,14 +1,18 @@
+pub mod access;
 pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
 pub mod health;
 pub mod http;
+pub mod me;
+pub mod staff;
 pub mod state;
 
 use axum::{
     Router,
     http::{HeaderName, HeaderValue, Method, StatusCode, header},
+    middleware,
 };
 use tower_http::{
     catch_panic::CatchPanicLayer,
@@ -53,7 +57,15 @@ impl Modify for KeycloakSecurity {
 }
 
 pub fn app(config: &Config, state: AppState) -> Router {
-    let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi()).split_for_parts();
+    let v1 = OpenApiRouter::new()
+        .merge(me::router())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::authenticate,
+        ));
+    let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .nest("/v1", v1)
+        .split_for_parts();
 
     let origins: Vec<HeaderValue> = config
         .cors_origins
@@ -70,7 +82,12 @@ pub fn app(config: &Config, state: AppState) -> Router {
             Method::PATCH,
             Method::DELETE,
         ])
-        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::ACCEPT])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            header::ACCEPT,
+            HeaderName::from_static("x-tenant-id"),
+        ])
         .expose_headers([request_id.clone()])
         .allow_credentials(true);
 
