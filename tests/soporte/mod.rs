@@ -151,4 +151,16 @@ impl Api {
         .unwrap();
         id
     }
+
+    pub async fn project(&self, subject: &str, tenant: Uuid, key: &str) -> Uuid {
+        let body = serde_json::json!({ "name": key, "key_code": key });
+        self.created(subject, tenant, "/v1/projects", body).await
+    }
+
+    /// Crea algo por la API y devuelve su `id`.
+    pub async fn created(&self, subject: &str, tenant: Uuid, path: &str, body: Value) -> Uuid {
+        let (status, body) = self.act(subject, tenant, "POST", path, body).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"]["id"].as_str().unwrap().parse().unwrap()
+    }
 }
