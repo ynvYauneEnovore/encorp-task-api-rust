@@ -11,6 +11,7 @@ pub mod github;
 pub mod health;
 pub mod http;
 pub mod id;
+pub mod import;
 pub mod mail;
 pub mod me;
 pub mod members;
@@ -20,6 +21,7 @@ pub mod preferences;
 pub mod projects;
 pub mod push;
 pub mod realtime;
+pub mod reports;
 pub mod staff;
 pub mod state;
 pub mod tasks;
@@ -93,6 +95,8 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(activity::router())
         .merge(push::router())
         .merge(templates::router())
+        .merge(reports::router())
+        .merge(import::router())
         .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(
