@@ -1,5 +1,6 @@
 //! Piezas comunes de las rutas: extractores con errores uniformes y sobres de respuesta.
 
+use axum::body::Bytes;
 use axum::extract::{FromRequest, FromRequestParts, Multipart, Request};
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -11,7 +12,48 @@ use crate::error::{ApiResult, AppError};
 pub struct Body<T>(pub T);
 
 /// Formulario con archivos.
-pub struct Form(pub Multipart);
+pub struct Form(Multipart);
+
+/// Margen para las cabeceras del formulario; el archivo se mide aparte.
+pub const FORM_OVERHEAD: usize = 64 * 1024;
+
+pub struct File {
+    pub name: String,
+    /// Tipo que declara el cliente: puede no ser el real.
+    pub mime: Option<String>,
+    pub bytes: Bytes,
+}
+
+/// Formulario con un archivo en el campo `file`, para la documentación.
+#[derive(ToSchema)]
+#[allow(dead_code)]
+pub struct Upload {
+    #[schema(value_type = String, format = Binary)]
+    file: Vec<u8>,
+}
+
+impl Form {
+    /// El archivo del campo `file`, que no puede estar vacío ni superar `max` bytes.
+    pub async fn file(mut self, max: usize) -> ApiResult<File> {
+        let missing = || AppError::invalid("Envía un archivo en el campo file.");
+        let field = loop {
+            let field = self.0.next_field().await?.ok_or_else(missing)?;
+            if field.name() == Some("file") {
+                break field;
+            }
+        };
+        let name = field.file_name().unwrap_or_default().to_owned();
+        let mime = field.content_type().map(str::to_lowercase);
+        let bytes = field.bytes().await?;
+        if bytes.is_empty() {
+            return Err(missing());
+        }
+        if bytes.len() > max {
+            return Err(AppError::TooLarge);
+        }
+        Ok(File { name, mime, bytes })
+    }
+}
 
 impl<S: Send + Sync> FromRequest<S> for Form {
     type Rejection = AppError;
