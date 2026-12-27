@@ -4,7 +4,7 @@ Gracias por el interés. Para un cambio grande, abre primero un issue y así lo 
 
 ## Preparar el entorno
 
-Sigue [Empezar](README.md#empezar). Para las pruebas solo hace falta MariaDB.
+Sigue [Empezar](README.md#empezar). Para las pruebas basta la base: `docker compose up -d db`.
 
 ## Antes de abrir un PR
 
@@ -17,7 +17,7 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 ```bash
-DATABASE_URL=mysql://root:worker@127.0.0.1:3306/etask_dev cargo test
+DATABASE_URL=mysql://root:worker@127.0.0.1:3307/worker cargo test
 ```
 
 ## Reglas
