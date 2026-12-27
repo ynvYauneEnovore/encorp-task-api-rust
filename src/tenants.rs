@@ -110,9 +110,7 @@ async fn create(
     Body(body): Body<NewTenant>,
 ) -> ApiResult<(StatusCode, Json<Data<Tenant>>)> {
     user.require_platform_admin()?;
-    let creator = staff::find_by_subject(&state.db, &user.subject)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Tu usuario todavía no está registrado.".into()))?;
+    let creator = staff::require(&state.db, &user).await?;
     let id = Id::new();
     let mut tx = state.db.begin().await?;
     sqlx::query("INSERT INTO tenants (id, name, subdomain) VALUES (?, ?, ?)")

@@ -5,7 +5,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     auth::CurrentUser,
-    error::{ApiResult, AppError, Problem},
+    error::{ApiResult, Problem},
     http::Data,
     staff::{self, MembershipSummary, Staff},
     state::AppState,
@@ -39,9 +39,7 @@ async fn load(state: &AppState, user: &CurrentUser, staff: Staff) -> ApiResult<J
 #[utoipa::path(get, path = "/me", tag = "me", security(("keycloak" = [])),
     responses((status = 200, body = Data<Me>), (status = 401, body = Problem), (status = 404, body = Problem)))]
 async fn get_me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Json<Data<Me>>> {
-    let staff = staff::find_by_subject(&state.db, &user.subject)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Tu usuario todavía no está registrado.".into()))?;
+    let staff = staff::require(&state.db, &user).await?;
     load(&state, &user, staff).await
 }
 

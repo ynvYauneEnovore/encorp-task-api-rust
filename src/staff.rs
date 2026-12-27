@@ -35,6 +35,13 @@ pub async fn find_by_subject(db: &MySqlPool, subject: &str) -> sqlx::Result<Opti
         .await
 }
 
+/// Perfil de la persona autenticada, o 404 si todavía no se registró.
+pub async fn require(db: &MySqlPool, user: &CurrentUser) -> ApiResult<Staff> {
+    find_by_subject(db, &user.subject)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Tu usuario todavía no está registrado.".into()))
+}
+
 pub async fn tenant_exists(db: &MySqlPool, id: Id) -> sqlx::Result<bool> {
     let found: Option<i32> =
         sqlx::query_scalar("SELECT 1 FROM tenants WHERE id = ? AND deleted_at IS NULL")
