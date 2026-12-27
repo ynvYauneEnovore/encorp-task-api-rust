@@ -112,10 +112,11 @@ pub fn app(config: &Config, state: AppState) -> Router {
         // Lo que se agrega después de las capas anteriores no pide token.
         .merge(avatars::public_router())
         .merge(web::public_router());
-    let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
+    let (router, mut api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/v1", v1)
         .merge(github::webhook_router())
         .split_for_parts();
+    name_operations(&mut api);
 
     let origins: Vec<HeaderValue> = config
         .cors_origins
@@ -174,4 +175,25 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .layer(PropagateRequestIdLayer::new(request_id.clone()))
         .layer(TraceLayer::new_for_http())
         .layer(SetRequestIdLayer::new(request_id, MakeRequestUuid))
+}
+
+/// Los módulos repiten nombres como `list`; el contrato exige que cada operación tenga el suyo.
+fn name_operations(api: &mut utoipa::openapi::OpenApi) {
+    for (path, item) in &mut api.paths.paths {
+        let words: Vec<&str> = path
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        for (method, operation) in [
+            ("get", &mut item.get),
+            ("post", &mut item.post),
+            ("put", &mut item.put),
+            ("patch", &mut item.patch),
+            ("delete", &mut item.delete),
+        ] {
+            if let Some(operation) = operation {
+                operation.operation_id = Some(format!("{method}_{}", words.join("_")));
+            }
+        }
+    }
 }
