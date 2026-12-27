@@ -16,6 +16,14 @@ pub struct Config {
     pub github: GithubConfig,
     /// `None` si no se configuró `GEMINI_API_KEY`: los commits no se explican.
     pub ai: Option<AiConfig>,
+    pub push: PushConfig,
+}
+
+#[derive(Clone)]
+pub struct PushConfig {
+    pub url: String,
+    /// Solo si la cuenta de Expo exige autenticación para enviar.
+    pub token: Option<String>,
 }
 
 #[derive(Clone)]
@@ -161,6 +169,11 @@ impl Config {
                 model: optional(get, "GEMINI_MODEL")
                     .unwrap_or_else(|| "gemini-flash-lite-latest".into()),
             }),
+            push: PushConfig {
+                url: optional(get, "EXPO_PUSH_URL")
+                    .unwrap_or_else(|| "https://exp.host/--/api/v2/push/send".into()),
+                token: optional(get, "EXPO_ACCESS_TOKEN"),
+            },
             github: GithubConfig {
                 api_url: optional(get, "GITHUB_API_URL")
                     .unwrap_or_else(|| "https://api.github.com".into()),
