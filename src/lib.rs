@@ -1,4 +1,5 @@
 pub mod access;
+pub mod activity;
 pub mod ai;
 pub mod audit;
 pub mod auth;
@@ -17,6 +18,7 @@ pub mod milestones;
 pub mod notifications;
 pub mod preferences;
 pub mod projects;
+pub mod push;
 pub mod realtime;
 pub mod staff;
 pub mod state;
@@ -87,6 +89,8 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(work_sessions::router())
         .merge(github::router())
         .merge(ai::router())
+        .merge(activity::router())
+        .merge(push::router())
         .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(
