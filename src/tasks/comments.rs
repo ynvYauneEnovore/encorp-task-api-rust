@@ -1,14 +1,17 @@
 use axum::{Json, extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::{AssertSqlSafe, FromRow};
 use utoipa::ToSchema;
 
+use super::Task;
 use crate::{
     access::{Permission, TenantContext},
     error::{ApiResult, AppError, Problem},
     http::{Body, Data, Page, Paging, Path, Query, text},
     id::Id,
+    notifications::{self, Kind},
     state::AppState,
 };
 
@@ -25,6 +28,9 @@ pub struct Comment {
 #[derive(Deserialize, ToSchema)]
 pub struct NewComment {
     content: String,
+    /// Membresías mencionadas en el texto.
+    #[serde(default)]
+    mentions: Vec<Id>,
 }
 
 const SELECT: &str = "SELECT c.id, c.author_membership_id, s.full_name AS author_name,
@@ -76,6 +82,12 @@ pub async fn create(
     tenant.require(Permission::CommentCreate)?;
     let author = tenant.membership()?;
     let task = super::find(&state.db, &tenant, task_id).await?;
+    let content = text("content", &body.content, 5000)?;
+    if body.mentions.len() > 20 {
+        return Err(AppError::invalid(
+            "Un comentario admite hasta 20 menciones.",
+        ));
+    }
     let id = Id::new();
     sqlx::query(
         "INSERT INTO task_comments (id, task_id, author_membership_id, content) VALUES (?, ?, ?, ?)",
@@ -83,7 +95,7 @@ pub async fn create(
     .bind(id)
     .bind(task_id)
     .bind(author)
-    .bind(text("content", &body.content, 5000)?)
+    .bind(&content)
     .execute(&state.db)
     .await?;
     let data = sqlx::query_as(AssertSqlSafe(format!("{SELECT} WHERE c.id = ?")))
@@ -92,7 +104,7 @@ pub async fn create(
         .await?;
     super::announce(
         &state,
-        &tenant,
+        &tenant.actor(),
         "task_comment",
         task_id,
         task.project_id,
@@ -100,7 +112,35 @@ pub async fn create(
         &[],
     )
     .await;
+    notify(&state, &tenant, &task, &content, &body.mentions).await?;
     Ok((StatusCode::CREATED, Json(Data { data })))
+}
+
+/// Avisa a las personas mencionadas y, aparte, a la responsable y a quienes ya comentaron.
+async fn notify(
+    state: &AppState,
+    tenant: &TenantContext,
+    task: &Task,
+    content: &str,
+    mentions: &[Id],
+) -> ApiResult<()> {
+    let mut others: Vec<Id> = sqlx::query_scalar(
+        "SELECT DISTINCT author_membership_id FROM task_comments WHERE task_id = ?",
+    )
+    .bind(task.id)
+    .fetch_all(&state.db)
+    .await?;
+    others.extend(task.assigned_membership_id);
+    others.retain(|member| !mentions.contains(member));
+    let mut excerpt: String = content.chars().take(160).collect();
+    if excerpt.len() < content.len() {
+        excerpt.push('…');
+    }
+    let meta = json!({ "excerpt": excerpt });
+    let actor = tenant.actor();
+    notifications::notify(state, &actor, Kind::Mention, task, mentions, meta.clone()).await;
+    notifications::notify(state, &actor, Kind::Comment, task, &others, meta).await;
+    Ok(())
 }
 
 /// Elimina un comentario propio, o cualquiera si administras la organización
@@ -129,7 +169,7 @@ pub async fn remove(
         .await?;
     super::announce(
         &state,
-        &tenant,
+        &tenant.actor(),
         "task_comment",
         task_id,
         task.project_id,

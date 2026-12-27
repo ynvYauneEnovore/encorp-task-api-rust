@@ -19,7 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = db::connect(&config.db).await?;
     db::MIGRATOR.run(&pool).await?;
 
-    let state = AppState::new(pool.clone(), TokenVerifier::new(&config.keycloak)?);
+    let state = AppState::new(&config, pool.clone(), TokenVerifier::new(&config.keycloak)?)?;
     let realtime = state.realtime.clone();
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, config.port)).await?;
     tracing::info!(port = config.port, "WORKER API lista");

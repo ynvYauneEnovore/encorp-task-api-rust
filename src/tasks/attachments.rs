@@ -161,7 +161,7 @@ pub async fn upload(
         .await?;
     super::announce(
         &state,
-        &tenant,
+        &tenant.actor(),
         "task_attachment",
         task_id,
         task.project_id,
@@ -233,7 +233,7 @@ pub async fn remove(
         .await?;
     super::announce(
         &state,
-        &tenant,
+        &tenant.actor(),
         "task_attachment",
         task_id,
         task.project_id,

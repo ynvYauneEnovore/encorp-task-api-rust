@@ -25,11 +25,21 @@ pub struct Api {
 
 impl Api {
     pub async fn new(db: MySqlPool) -> Self {
+        Self::with(db, &[]).await
+    }
+
+    /// Con variables de entorno propias de la prueba.
+    pub async fn with(db: MySqlPool, env: &[(&str, &str)]) -> Self {
         let _ = tracing_subscriber::fmt()
             .with_env_filter("error")
             .with_test_writer()
             .try_init();
+        let own = |name: &str| {
+            let (_, value) = env.iter().find(|(key, _)| *key == name)?;
+            Some((*value).to_owned())
+        };
         let config = Config::from_lookup(&|name| match name {
+            name if own(name).is_some() => own(name),
             "CORS_ORIGINS" => None,
             name if name.starts_with("DB_")
                 && name != "DB_PORT"
@@ -42,7 +52,7 @@ impl Api {
         })
         .unwrap_or_else(|error| panic!("{error}"));
         let keycloak = Keycloak::start().await;
-        let state = AppState::new(db.clone(), keycloak.verifier());
+        let state = AppState::new(&config, db.clone(), keycloak.verifier()).unwrap();
         Self {
             router: app(&config, state),
             db,

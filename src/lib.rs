@@ -8,9 +8,11 @@ pub mod error;
 pub mod health;
 pub mod http;
 pub mod id;
+pub mod mail;
 pub mod me;
 pub mod members;
 pub mod milestones;
+pub mod notifications;
 pub mod preferences;
 pub mod projects;
 pub mod realtime;
@@ -73,6 +75,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
     let v1 = OpenApiRouter::new()
         .merge(me::router())
         .merge(preferences::router())
+        .merge(notifications::router())
         .merge(avatars::router())
         .merge(tenants::router())
         .merge(members::router())

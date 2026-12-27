@@ -131,12 +131,12 @@ pub async fn add(
             new: Some(blocker.reference),
             ..Change::default()
         };
-        history::record(&mut tx, &tenant, id, "DEPENDENCY_ADDED", change).await?;
+        history::record(&mut tx, &tenant.actor(), id, "DEPENDENCY_ADDED", change).await?;
     }
     tx.commit().await?;
     super::announce(
         &state,
-        &tenant,
+        &tenant.actor(),
         "task_dependency",
         id,
         task.project_id,
@@ -172,12 +172,12 @@ pub async fn remove(
             old: Some(blocker.reference),
             ..Change::default()
         };
-        history::record(&mut tx, &tenant, id, "DEPENDENCY_REMOVED", change).await?;
+        history::record(&mut tx, &tenant.actor(), id, "DEPENDENCY_REMOVED", change).await?;
     }
     tx.commit().await?;
     super::announce(
         &state,
-        &tenant,
+        &tenant.actor(),
         "task_dependency",
         id,
         task.project_id,

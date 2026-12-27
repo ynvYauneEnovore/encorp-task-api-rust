@@ -6,7 +6,7 @@ use utoipa::ToSchema;
 
 use super::Task;
 use crate::{
-    access::{Permission, TenantContext},
+    access::{Actor, Permission, TenantContext},
     error::{ApiResult, Problem},
     http::{Page, Paging, Path, Query},
     id::Id,
@@ -104,7 +104,7 @@ fn clip(value: Option<String>) -> Option<String> {
 
 pub async fn record(
     tx: &mut MySqlConnection,
-    actor: &TenantContext,
+    actor: &Actor,
     task: Id,
     kind: &str,
     change: Change,
@@ -116,7 +116,7 @@ pub async fn record(
     .bind(Id::new())
     .bind(task)
     .bind(actor.staff_id)
-    .bind(&actor.staff_name)
+    .bind(&actor.name)
     .bind(kind)
     .bind(change.field)
     .bind(clip(change.old))
