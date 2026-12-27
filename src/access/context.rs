@@ -32,7 +32,23 @@ pub struct TenantContext {
     permissions: BTreeSet<Permission>,
 }
 
+/// Quién hace algo dentro de una organización: una persona o un sistema externo.
+#[derive(Clone)]
+pub struct Actor {
+    pub tenant_id: Id,
+    pub staff_id: Option<Id>,
+    pub name: String,
+}
+
 impl TenantContext {
+    pub fn actor(&self) -> Actor {
+        Actor {
+            tenant_id: self.tenant_id,
+            staff_id: Some(self.staff_id),
+            name: self.staff_name.clone(),
+        }
+    }
+
     pub fn require(&self, permission: Permission) -> ApiResult<()> {
         if self.permissions.contains(&permission) {
             return Ok(());
