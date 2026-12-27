@@ -1,6 +1,7 @@
 //! Levanta la API sobre la base de cada prueba.
 #![allow(dead_code)]
 
+pub mod correo;
 pub mod keycloak;
 
 use axum::{
