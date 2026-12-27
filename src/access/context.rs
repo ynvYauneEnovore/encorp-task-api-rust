@@ -4,12 +4,12 @@ use std::{
 };
 
 use axum::{extract::FromRequestParts, http::request::Parts};
-use uuid::Uuid;
 
 use super::{Permission, Role};
 use crate::{
     auth::CurrentUser,
     error::{ApiResult, AppError},
+    id::Id,
     staff::{self, MembershipSummary},
     state::AppState,
 };
@@ -18,14 +18,15 @@ const TENANT_HEADER: &str = "x-tenant-id";
 
 /// Hueco que la auditoría deja en la petición para conocer la organización resuelta.
 #[derive(Clone, Default)]
-pub struct TenantSlot(pub Arc<OnceLock<Uuid>>);
+pub struct TenantSlot(pub Arc<OnceLock<Id>>);
 
 /// Organización activa de la petición y lo que la persona puede hacer en ella.
 pub struct TenantContext {
-    pub tenant_id: Uuid,
-    pub staff_id: Uuid,
+    pub tenant_id: Id,
+    pub staff_id: Id,
+    pub staff_name: String,
     /// `None` si un administrador de la plataforma entra sin ser miembro.
-    pub membership_id: Option<Uuid>,
+    pub membership_id: Option<Id>,
     pub role: Role,
     permissions: BTreeSet<Permission>,
 }
@@ -42,14 +43,31 @@ impl TenantContext {
     }
 }
 
-fn requested_tenant(parts: &Parts) -> ApiResult<Option<Uuid>> {
+impl TenantContext {
+    /// Quien administra o coordina ve todos los proyectos; el resto, los asignados.
+    pub fn sees_all_projects(&self) -> bool {
+        matches!(self.role, Role::Admin | Role::Manager)
+    }
+
+    /// Membresía propia, necesaria para firmar comentarios o registrar tiempo.
+    pub fn membership(&self) -> ApiResult<Id> {
+        self.membership_id.ok_or_else(|| {
+            AppError::Forbidden(
+                "membership_required",
+                "Necesitas ser miembro de la organización para hacer esto.".into(),
+            )
+        })
+    }
+}
+
+fn requested_tenant(parts: &Parts) -> ApiResult<Option<Id>> {
     let Some(value) = parts.headers.get(TENANT_HEADER) else {
         return Ok(None);
     };
     value
         .to_str()
         .ok()
-        .and_then(|v| Uuid::parse_str(v.trim()).ok())
+        .and_then(|v| v.parse().ok())
         .map(Some)
         .ok_or_else(|| {
             AppError::BadRequest("invalid_tenant", "X-Tenant-Id no es un UUID válido.".into())
@@ -58,7 +76,7 @@ fn requested_tenant(parts: &Parts) -> ApiResult<Option<Uuid>> {
 
 fn select(
     memberships: Vec<MembershipSummary>,
-    requested: Option<Uuid>,
+    requested: Option<Id>,
 ) -> ApiResult<Option<MembershipSummary>> {
     match requested {
         Some(id) => Ok(memberships.into_iter().find(|m| m.tenant_id == id)),
@@ -90,6 +108,7 @@ impl FromRequestParts<AppState> for TenantContext {
             Some(m) => Self {
                 tenant_id: m.tenant_id,
                 staff_id: staff.id,
+                staff_name: staff.full_name,
                 membership_id: Some(m.membership_id),
                 role: if user.platform_admin {
                     Role::Admin
@@ -110,6 +129,7 @@ impl FromRequestParts<AppState> for TenantContext {
                     Self {
                         tenant_id,
                         staff_id: staff.id,
+                        staff_name: staff.full_name,
                         membership_id: None,
                         role: Role::Admin,
                         permissions: super::effective(Role::Admin, []),
