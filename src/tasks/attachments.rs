@@ -12,7 +12,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::{
     access::{Permission, TenantContext},
     error::{ApiResult, AppError, Problem},
-    http::{Data, Form, Path, Query},
+    http::{Data, Form, Path, Query, Upload},
     id::Id,
     state::AppState,
 };
@@ -28,13 +28,6 @@ pub struct Attachment {
     pub uploader_membership_id: Id,
     pub uploader_name: String,
     pub created_at: DateTime<Utc>,
-}
-
-#[derive(ToSchema)]
-#[allow(dead_code)]
-pub struct Upload {
-    #[schema(value_type = String, format = Binary)]
-    file: Vec<u8>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -138,31 +131,16 @@ pub async fn upload(
     State(state): State<AppState>,
     tenant: TenantContext,
     Path(task_id): Path<Id>,
-    Form(mut form): Form,
+    form: Form,
 ) -> ApiResult<(StatusCode, Json<Data<Attachment>>)> {
     tenant.require(Permission::TaskUpdate)?;
     let uploader = tenant.membership()?;
     super::find(&state.db, &tenant, task_id).await?;
-    let missing = || AppError::invalid("Envía un archivo en el campo file.");
-    let field = loop {
-        let field = form.next_field().await?.ok_or_else(missing)?;
-        if field.name() == Some("file") {
-            break field;
-        }
-    };
-    let file_name = safe_name(field.file_name().unwrap_or_default());
-    let mime_type = field
-        .content_type()
+    let file = form.file(MAX_BYTES).await?;
+    let mime_type = file
+        .mime
         .filter(|mime| mime.len() <= 120)
-        .unwrap_or("application/octet-stream")
-        .to_lowercase();
-    let bytes = field.bytes().await?;
-    if bytes.is_empty() {
-        return Err(missing());
-    }
-    if bytes.len() > MAX_BYTES {
-        return Err(AppError::TooLarge);
-    }
+        .unwrap_or_else(|| "application/octet-stream".into());
     let id = Id::new();
     sqlx::query(
         "INSERT INTO task_attachments (id, task_id, uploader_membership_id, file_name, mime_type, size_bytes, data)
@@ -171,10 +149,10 @@ pub async fn upload(
     .bind(id)
     .bind(task_id)
     .bind(uploader)
-    .bind(file_name)
+    .bind(safe_name(&file.name))
     .bind(mime_type)
-    .bind(bytes.len() as i64)
-    .bind(&bytes[..])
+    .bind(file.bytes.len() as i64)
+    .bind(&file.bytes[..])
     .execute(&state.db)
     .await?;
     let data = sqlx::query_as(AssertSqlSafe(format!("{SELECT} WHERE a.id = ?")))
