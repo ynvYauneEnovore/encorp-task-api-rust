@@ -1,10 +1,18 @@
 //! Piezas comunes de las rutas: extractores con errores uniformes y sobres de respuesta.
 
-use axum::extract::FromRequestParts;
-use serde::{Deserialize, Serialize};
+use axum::extract::{FromRequest, FromRequestParts};
+use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::error::AppError;
+use crate::error::{ApiResult, AppError};
+
+#[derive(FromRequest)]
+#[from_request(via(axum::Json), rejection(AppError))]
+pub struct Body<T>(pub T);
+
+#[derive(FromRequestParts)]
+#[from_request(via(axum::extract::Path), rejection(AppError))]
+pub struct Path<T>(pub T);
 
 #[derive(FromRequestParts)]
 #[from_request(via(axum::extract::Query), rejection(AppError))]
@@ -56,5 +64,55 @@ impl Paging {
             limit: self.limit(),
             total,
         }
+    }
+}
+
+/// Texto obligatorio, sin espacios sobrantes y con un largo máximo.
+pub fn text(field: &str, value: &str, max: usize) -> ApiResult<String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(AppError::invalid(format!(
+            "El campo {field} es obligatorio."
+        )));
+    }
+    if value.chars().count() > max {
+        return Err(AppError::invalid(format!(
+            "El campo {field} supera los {max} caracteres."
+        )));
+    }
+    Ok(value.to_owned())
+}
+
+/// Para `Option<Option<T>>` en un PATCH: distingue «no vino» de «vino en null».
+pub fn nullable<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_trimmed_and_limited() {
+        assert_eq!(text("nombre", "  ñandú ", 5).ok().as_deref(), Some("ñandú"));
+        assert!(text("nombre", "   ", 5).is_err());
+        assert!(text("nombre", "seis66", 5).is_err());
+    }
+
+    #[test]
+    fn nullable_tells_absent_from_null() {
+        #[derive(Deserialize)]
+        struct Patch {
+            #[serde(default, deserialize_with = "nullable")]
+            due: Option<Option<u8>>,
+        }
+        let due = |json| serde_json::from_str::<Patch>(json).unwrap().due;
+        assert_eq!(due("{}"), None);
+        assert_eq!(due(r#"{"due":null}"#), Some(None));
+        assert_eq!(due(r#"{"due":3}"#), Some(Some(3)));
     }
 }
