@@ -105,6 +105,14 @@ impl Api {
         )
     }
 
+    /// Petición ya armada, para cuerpos que no son JSON. Devuelve también las cabeceras.
+    pub async fn raw(&self, request: Request<Body>) -> (StatusCode, header::HeaderMap, Vec<u8>) {
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let (status, headers) = (response.status(), response.headers().clone());
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, bytes.to_vec())
+    }
+
     /// Como `send`, con la persona `subject` en la organización `tenant`.
     pub async fn act(
         &self,
