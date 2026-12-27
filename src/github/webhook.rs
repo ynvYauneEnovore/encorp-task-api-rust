@@ -12,6 +12,8 @@ use crate::{
     access::Actor,
     error::{ApiResult, AppError, Problem},
     id::Id,
+    projects,
+    push::{Message, PushEvent},
     state::AppState,
     tasks::{self, NewTask, Task},
 };
@@ -134,9 +136,39 @@ async fn push(state: &AppState, push: Push) -> ApiResult<bool> {
             }
         }
     }
+    if let Some(last) = pending.last() {
+        let audience = projects::audience(&state.db, repository.project_id).await?;
+        state.push.send(
+            &state.db,
+            audience,
+            commits_message(&repository, branch, pending.len(), last),
+        );
+    }
     pending.truncate(MAX_EXPLAINED);
     explain::in_background(state, pending);
     Ok(true)
+}
+
+/// Un solo aviso por envío, aunque traiga muchos commits.
+fn commits_message(
+    repository: &Linked,
+    branch: Option<&str>,
+    count: usize,
+    last: &Pending,
+) -> Message {
+    let place = match branch {
+        Some(branch) => format!("{} ({branch})", repository.full_name),
+        None => repository.full_name.clone(),
+    };
+    Message {
+        event: PushEvent::Commit,
+        title: match count {
+            1 => format!("Nuevo commit en {place}"),
+            count => format!("{count} commits en {place}"),
+        },
+        body: format!("{} · {}", last.actor.name, first_line(&last.commit.message)),
+        data: json!({ "screen": "activity", "project_id": repository.project_id }),
+    }
 }
 
 async fn register(
@@ -234,20 +266,25 @@ async fn build(state: &AppState, event: WorkflowEvent) -> ApiResult<bool> {
         "conclusion": conclusion,
         "url": run.html_url,
     });
-    let audience: Vec<Id> = sqlx::query_scalar(
-        "SELECT DISTINCT m.staff_id FROM memberships m
-         WHERE m.tenant_id = ? AND m.is_active = 1 AND (m.role IN ('ADMIN', 'MANAGER')
-           OR EXISTS (SELECT 1 FROM project_assignments a WHERE a.membership_id = m.id AND a.project_id = ?))",
-    )
-    .bind(repository.tenant_id)
-    .bind(repository.project_id)
-    .fetch_all(&state.db)
-    .await?;
-    for staff in audience {
+    let audience = projects::audience(&state.db, repository.project_id).await?;
+    for &staff in &audience {
         state
             .realtime
             .staff(staff, "github_build", payload.clone())
             .await;
     }
+    let (event, headline) = match conclusion {
+        "success" => (PushEvent::Build, "Compilación exitosa"),
+        "failure" => (PushEvent::BuildFailed, "Falló la compilación"),
+        _ => return Ok(true),
+    };
+    let detail: Vec<String> = [run.name, run.head_branch].into_iter().flatten().collect();
+    let message = Message {
+        event,
+        title: format!("{headline} en {}", repository.full_name),
+        body: detail.join(" · "),
+        data: json!({ "screen": "activity", "project_id": repository.project_id }),
+    };
+    state.push.send(&state.db, audience, message);
     Ok(true)
 }
