@@ -9,15 +9,17 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: imagen-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   imagen:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     services:
       mariadb:
         image: mariadb:10.11
@@ -38,7 +40,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=sha
+            type=sha,format=long
             type=semver,pattern={{version}}
       - name: Construir
         uses: docker/build-push-action@v6
@@ -72,3 +74,35 @@ jobs:
           tags: ${{ steps.datos.outputs.tags }}
           labels: ${{ steps.datos.outputs.labels }}
           cache-from: type=gha
+
+  desplegar:
+    needs: imagen
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apuntar el manifiesto a la imagen nueva
+        run: |
+          imagen="ghcr.io/ynvyauneenovore/encorp-task-api-rust:sha-${GITHUB_SHA}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for intento in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            sed -i "s|image: ghcr.io/ynvyauneenovore/encorp-task-api-rust:.*|image: $imagen|" k8s/despliegue.yaml
+            if git diff --quiet; then
+              echo "El manifiesto ya apunta a $imagen"
+              exit 0
+            fi
+            git commit -am "chore(despliegue): usar la imagen ${GITHUB_SHA::7} [skip ci]"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            sleep $((intento * 3))
+          done
+          echo "No se pudo actualizar el manifiesto tras 5 intentos" >&2
+          exit 1

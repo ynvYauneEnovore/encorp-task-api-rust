@@ -1,0 +1,19 @@
+# Se aplica una sola vez en el clúster; desde entonces Argo CD sigue la carpeta k8s de main.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: encorp-task-api-rust
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ynvYauneEnovore/encorp-task-api-rust.git
+    targetRevision: main
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ynvbo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
