@@ -30,6 +30,20 @@ pub struct WebConfig {
     pub trusted_proxies: usize,
     /// `None` si no se configuró `GITHUB_DISPATCH_TOKEN`: el sitio no se reconstruye solo.
     pub rebuild: Option<RebuildConfig>,
+    pub spam: SpamConfig,
+    /// Remitente de los agradecimientos y respuestas. Sin él no se envían.
+    pub reply_from: Option<String>,
+    /// Buzón que recibe los mensajes y comentarios nuevos.
+    pub notify_email: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct SpamConfig {
+    /// Sin secreto no se exige la verificación de Cloudflare Turnstile.
+    pub turnstile_secret: Option<String>,
+    pub turnstile_url: String,
+    /// Sal de la huella de las direcciones. Sin ella no se guarda ninguna huella.
+    pub ip_salt: Option<String>,
 }
 
 /// Workflow de GitHub que genera el sitio público.
@@ -75,6 +89,8 @@ pub struct SmtpConfig {
     pub secure: bool,
     pub credentials: Option<(String, String)>,
     pub from: String,
+    /// Puerto IMAP del mismo servidor, para guardar copias en Enviados.
+    pub imap_port: u16,
 }
 
 #[derive(Clone)]
@@ -140,6 +156,7 @@ fn smtp(get: Lookup) -> Result<Option<SmtpConfig>, ConfigError> {
         secure: parsed(get, "SMTP_SECURE", port == 465)?,
         credentials,
         from: required(get, "SMTP_FROM")?,
+        imap_port: parsed(get, "IMAP_PORT", 993)?,
     }))
 }
 
@@ -163,6 +180,15 @@ fn web(get: Lookup, github: &str) -> Result<WebConfig, ConfigError> {
         tenant,
         trusted_proxies: parsed(get, "TRUSTED_PROXIES", 1)?,
         rebuild,
+        spam: SpamConfig {
+            turnstile_secret: optional(get, "TURNSTILE_SECRET"),
+            turnstile_url: optional(get, "TURNSTILE_URL").unwrap_or_else(|| {
+                "https://challenges.cloudflare.com/turnstile/v0/siteverify".into()
+            }),
+            ip_salt: optional(get, "WEB_IP_SALT"),
+        },
+        reply_from: optional(get, "WEB_REPLY_FROM"),
+        notify_email: optional(get, "WEB_NOTIFY_EMAIL"),
     })
 }
 

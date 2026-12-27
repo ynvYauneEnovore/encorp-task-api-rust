@@ -1,14 +1,21 @@
 //! Contenido del sitio público: lo que administra el equipo y lo que lee cualquiera.
 
+mod comments;
+mod email;
 pub mod limits;
+mod messages;
+pub mod notice;
+mod outbox;
 mod posts;
 pub mod rebuild;
 mod site;
+mod spam;
 mod taxonomy;
 mod testimonials;
 
 use std::{sync::Arc, time::Duration};
 
+use lettre::{Address, message::Mailbox};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::{
@@ -20,18 +27,25 @@ use crate::{
     text_enum,
 };
 use limits::RateLimiter;
+use outbox::Outbox;
 use rebuild::Rebuild;
+use spam::SpamCheck;
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(posts::router())
         .merge(taxonomy::router())
         .merge(testimonials::router())
+        .merge(comments::router())
+        .merge(messages::router())
+        .merge(outbox::router())
 }
 
 /// Lo que consulta el sitio, sin sesión.
 pub fn public_router() -> OpenApiRouter<AppState> {
     site::router()
+        .merge(comments::public_router())
+        .merge(messages::public_router())
 }
 
 text_enum! {
@@ -50,14 +64,28 @@ pub struct Web {
     tenant: Option<Id>,
     pub trusted_proxies: usize,
     reads: Arc<RateLimiter>,
+    writes: Arc<RateLimiter>,
+    spam: SpamCheck,
+    outbox: Outbox,
+    /// Buzón del equipo que recibe lo que llega desde el sitio.
+    notify_email: Option<String>,
     rebuild: Rebuild,
 }
 
 impl Web {
     pub fn new(config: WebConfig) -> Result<Self, ConfigError> {
+        let from: Option<Mailbox> = config
+            .reply_from
+            .map(|from| from.parse())
+            .transpose()
+            .map_err(|_| ConfigError::Invalid("WEB_REPLY_FROM"))?;
         Ok(Self {
             tenant: config.tenant,
             trusted_proxies: config.trusted_proxies,
+            writes: Arc::new(RateLimiter::new(5, Duration::from_secs(60))),
+            spam: SpamCheck::new(config.spam)?,
+            outbox: Outbox::new(from),
+            notify_email: config.notify_email,
             reads: Arc::new(RateLimiter::new(60, Duration::from_secs(60))),
             rebuild: Rebuild::new(config.rebuild)?,
         })
@@ -100,6 +128,18 @@ fn optional(field: &str, value: Option<&String>, max: usize) -> ApiResult<Option
         .filter(|value| !value.trim().is_empty())
         .map(|value| text(field, value, max))
         .transpose()
+}
+
+fn email_address(value: &str) -> ApiResult<String> {
+    let value = text("email", value, 160)?;
+    // Con dominio completo: `alguien@casa` no llega a ninguna parte.
+    let valid = value
+        .parse::<Address>()
+        .is_ok_and(|address| address.domain().contains('.'));
+    if !valid {
+        return Err(AppError::invalid("El correo no es válido."));
+    }
+    Ok(value)
 }
 
 /// Cada idioma aparece una vez y el español, que es el de respaldo, siempre está.

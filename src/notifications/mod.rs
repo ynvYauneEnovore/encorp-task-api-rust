@@ -9,7 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    access::Actor,
+    access::{Actor, Permission},
     auth::CurrentUser,
     error::{ApiResult, AppError, Problem},
     http::{Data, Page, Paging, Path, Query},
@@ -20,6 +20,7 @@ use crate::{
     state::AppState,
     tasks::Task,
     text_enum,
+    web::notice::Arrival,
 };
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -63,11 +64,53 @@ pub struct Notification {
     #[schema(example = "WEB-12")]
     pub task_ref: Option<String>,
     pub task_title: Option<String>,
-    /// Detalle según el tipo: `from` y `to`, o `excerpt`.
+    /// Detalle según el tipo: `from` y `to`, `excerpt` o `link`.
     #[schema(value_type = Option<Object>)]
     pub meta: Option<JsonText<Value>>,
     pub read_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+}
+
+/// Avisa de algo que llegó desde el sitio a quienes pueden atenderlo.
+pub async fn notify_web(state: &AppState, tenant: Id, permission: Permission, arrival: &Arrival) {
+    if let Err(error) = deliver_web(state, tenant, permission, arrival).await {
+        tracing::error!(%error, "no se pudo registrar el aviso del sitio");
+    }
+}
+
+async fn deliver_web(
+    state: &AppState,
+    tenant: Id,
+    permission: Permission,
+    arrival: &Arrival,
+) -> sqlx::Result<()> {
+    let recipients: Vec<Id> = sqlx::query_scalar(
+        "SELECT m.staff_id FROM memberships m
+         WHERE m.tenant_id = ? AND m.is_active = 1
+           AND (m.role = 'ADMIN' OR EXISTS (SELECT 1 FROM membership_permissions p
+                                            WHERE p.membership_id = m.id AND p.permission = ?))",
+    )
+    .bind(tenant)
+    .bind(permission.as_str())
+    .fetch_all(&state.db)
+    .await?;
+    for staff in recipients {
+        sqlx::query(
+            "INSERT INTO notifications (id, recipient_staff_id, actor_name, type, task_ref, task_title, meta)
+             VALUES (?, ?, ?, ?, 'WEB', LEFT(?, 200), ?)",
+        )
+        .bind(Id::new())
+        .bind(staff)
+        .bind(&arrival.from)
+        .bind(arrival.kind.as_str())
+        .bind(&arrival.title)
+        .bind(JsonText(json!({ "link": arrival.link })))
+        .execute(&state.db)
+        .await?;
+        let payload = json!({ "type": arrival.kind, "link": arrival.link });
+        state.realtime.staff(staff, "notification", payload).await;
+    }
+    Ok(())
 }
 
 #[derive(Serialize, ToSchema)]
