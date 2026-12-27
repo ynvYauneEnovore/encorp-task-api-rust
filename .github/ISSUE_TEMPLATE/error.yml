@@ -1,0 +1,25 @@
+name: Reportar un error
+description: Algo no funciona como debería
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Si es un fallo de seguridad, no lo publiques aquí; mira SECURITY.md. No incluyas claves ni datos reales.
+  - type: textarea
+    id: que-paso
+    attributes:
+      label: Qué pasó y qué esperabas
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Cómo repetirlo
+      description: Ruta, datos enviados y respuesta, con su `code`.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión
+      description: Etiqueta de la imagen o commit
