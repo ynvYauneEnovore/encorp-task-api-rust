@@ -1,7 +1,7 @@
 use axum::{Json, extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use sqlx::{AssertSqlSafe, FromRow, MySqlPool};
+use sqlx::{AssertSqlSafe, FromRow};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -52,13 +52,6 @@ const SELECT: &str = "SELECT w.id, t.tenant_id, w.task_id, CONCAT(p.key_code, '-
      JOIN projects p ON p.id = t.project_id
      JOIN memberships m ON m.id = w.operator_membership_id
      JOIN staff s ON s.id = m.staff_id";
-
-async fn staff_id(db: &MySqlPool, user: &CurrentUser) -> ApiResult<Id> {
-    staff::find_by_subject(db, &user.subject)
-        .await?
-        .map(|staff| staff.id)
-        .ok_or_else(|| AppError::NotFound("Tu usuario todavía no está registrado.".into()))
-}
 
 /// Tiempo registrado en una tarea
 #[utoipa::path(get, path = "/tasks/{id}/work-sessions", tag = "tiempo", security(("keycloak" = [])),
@@ -135,11 +128,11 @@ async fn active(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<Json<Data<Option<WorkSession>>>> {
-    let staff = staff_id(&state.db, &user).await?;
+    let staff = staff::require(&state.db, &user).await?;
     let data = sqlx::query_as(AssertSqlSafe(format!(
         "{SELECT} WHERE m.staff_id = ? AND w.end_time IS NULL ORDER BY w.start_time DESC LIMIT 1"
     )))
-    .bind(staff)
+    .bind(staff.id)
     .fetch_optional(&state.db)
     .await?;
     Ok(Json(Data { data }))
@@ -149,9 +142,9 @@ async fn active(
 #[utoipa::path(delete, path = "/me/work-session", tag = "tiempo", security(("keycloak" = [])),
     responses((status = 204), (status = 404, body = Problem)))]
 async fn stop(State(state): State<AppState>, user: CurrentUser) -> ApiResult<StatusCode> {
-    let staff = staff_id(&state.db, &user).await?;
+    let staff = staff::require(&state.db, &user).await?;
     let stopped = sqlx::query(CLOSE_RUNNING)
-        .bind(staff)
+        .bind(staff.id)
         .execute(&state.db)
         .await?
         .rows_affected();
