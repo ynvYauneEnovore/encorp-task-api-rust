@@ -55,6 +55,8 @@ text_enum! {
 #[derive(Serialize, ToSchema, FromRow)]
 pub struct Notification {
     pub id: Id,
+    /// Organización de donde viene: la bandeja reúne los avisos de todas las tuyas.
+    pub tenant_id: Option<Id>,
     #[sqlx(rename = "type", try_from = "String")]
     #[serde(rename = "type")]
     pub kind: Kind,
@@ -104,7 +106,7 @@ async fn deliver_web(
         .bind(&arrival.from)
         .bind(arrival.kind.as_str())
         .bind(&arrival.title)
-        .bind(JsonText(json!({ "link": arrival.link })))
+        .bind(JsonText(json!({ "link": arrival.link, "tenant_id": tenant })))
         .execute(&state.db)
         .await?;
         let payload = json!({ "type": arrival.kind, "link": arrival.link });
@@ -232,8 +234,8 @@ async fn deliver(
     }
 
     let link = format!(
-        "{}/projects/{}/tasks/{}",
-        state.app_url, task.project_id, task.id
+        "{}/tasks/{}?tenant={}",
+        state.app_url, task.id, actor.tenant_id
     );
     let content = email::Content {
         kind,
@@ -278,9 +280,11 @@ async fn list(
     .fetch_one(&state.db)
     .await?;
     let data = sqlx::query_as(
-        "SELECT id, type, actor_name, task_id, project_id, task_ref, task_title, meta, read_at, created_at
-         FROM notifications WHERE recipient_staff_id = ? AND (NOT ? OR read_at IS NULL)
-         ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+        "SELECT n.id, COALESCE(p.tenant_id, JSON_VALUE(n.meta, '$.tenant_id')) AS tenant_id, n.type, n.actor_name,
+                n.task_id, n.project_id, n.task_ref, n.task_title, n.meta, n.read_at, n.created_at
+         FROM notifications n LEFT JOIN projects p ON p.id = n.project_id
+         WHERE n.recipient_staff_id = ? AND (NOT ? OR n.read_at IS NULL)
+         ORDER BY n.created_at DESC, n.id DESC LIMIT ? OFFSET ?",
     )
     .bind(staff.id)
     .bind(filter.unread)
