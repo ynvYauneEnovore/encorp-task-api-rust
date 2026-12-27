@@ -1,4 +1,7 @@
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, OnceLock},
+};
 
 use axum::{extract::FromRequestParts, http::request::Parts};
 use uuid::Uuid;
@@ -12,6 +15,10 @@ use crate::{
 };
 
 const TENANT_HEADER: &str = "x-tenant-id";
+
+/// Hueco que la auditoría deja en la petición para conocer la organización resuelta.
+#[derive(Clone, Default)]
+pub struct TenantSlot(pub Arc<OnceLock<Uuid>>);
 
 /// Organización activa de la petición y lo que la persona puede hacer en ella.
 pub struct TenantContext {
@@ -117,6 +124,9 @@ impl FromRequestParts<AppState> for TenantContext {
             },
         };
 
+        if let Some(slot) = parts.extensions.get::<TenantSlot>() {
+            let _ = slot.0.set(context.tenant_id);
+        }
         Ok(context)
     }
 }
