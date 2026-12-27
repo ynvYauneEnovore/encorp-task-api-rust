@@ -19,10 +19,11 @@ use utoipa_axum::{
 };
 
 use crate::{
-    access::{Permission, TenantContext},
+    access::{Actor, Permission, TenantContext},
     error::{ApiResult, AppError, Problem},
     http::{Body, Data, FORM_OVERHEAD, Page, Paging, Path, Query, nullable, text},
     id::Id,
+    notifications::{self, Kind},
     projects,
     state::AppState,
     text_enum,
@@ -282,9 +283,9 @@ where
 }
 
 /// Avisa a la organización de que algo cambió en una tarea.
-async fn announce(
+pub async fn announce(
     state: &AppState,
-    actor: &TenantContext,
+    actor: &Actor,
     event: &str,
     task: Id,
     project: Id,
@@ -297,9 +298,27 @@ async fn announce(
         "action": action,
         "changes": changes,
         "actor_staff_id": actor.staff_id,
-        "actor_name": actor.staff_name,
+        "actor_name": actor.name,
     });
     state.realtime.tenant(actor.tenant_id, event, payload).await;
+}
+
+/// Avisa a la persona responsable de que recibió la tarea o de que cambió de estado.
+async fn notify_assignee(state: &AppState, actor: &Actor, before: Option<&Task>, after: &Task) {
+    let Some(assignee) = after.assigned_membership_id else {
+        return;
+    };
+    let (kind, meta) = match before {
+        Some(before) if before.assigned_membership_id == Some(assignee) => {
+            if before.status == after.status {
+                return;
+            }
+            let meta = json!({ "from": before.status, "to": after.status });
+            (Kind::StatusChanged, meta)
+        }
+        _ => (Kind::Assigned, json!({})),
+    };
+    notifications::notify(state, actor, kind, after, &[assignee], meta).await;
 }
 
 fn description(value: Option<String>) -> ApiResult<Option<String>> {
@@ -433,6 +452,7 @@ async fn create(
     Body(body): Body<NewTask>,
 ) -> ApiResult<(StatusCode, Json<Data<Task>>)> {
     tenant.require(Permission::TaskCreate)?;
+    let actor = tenant.actor();
     projects::find(&state.db, &tenant, body.project_id).await?;
     if let Some(member) = body.assigned_membership_id {
         projects::require_member(&state.db, tenant.tenant_id, member).await?;
@@ -476,12 +496,12 @@ async fn create(
     .bind(JsonText(labels))
     .execute(&mut *tx)
     .await?;
-    history::record(&mut tx, &tenant, id, "CREATED", Change::default()).await?;
+    history::record(&mut tx, &actor, id, "CREATED", Change::default()).await?;
     let data = find(&mut *tx, &tenant, id).await?;
     tx.commit().await?;
     announce(
         &state,
-        &tenant,
+        &actor,
         "task_updated",
         id,
         data.project_id,
@@ -489,6 +509,7 @@ async fn create(
         &[],
     )
     .await;
+    notify_assignee(&state, &actor, None, &data).await;
     Ok((StatusCode::CREATED, Json(Data { data })))
 }
 
@@ -517,6 +538,7 @@ async fn update(
     Body(body): Body<TaskPatch>,
 ) -> ApiResult<Json<Data<Task>>> {
     tenant.require(Permission::TaskUpdate)?;
+    let actor = tenant.actor();
     let project_id = find(&state.db, &tenant, id).await?.project_id;
     if let Some(Some(member)) = body.assigned_membership_id {
         projects::require_member(&state.db, tenant.tenant_id, member).await?;
@@ -561,13 +583,13 @@ async fn update(
     let mut changed = Vec::new();
     for change in history::diff(&before, &data) {
         changed.extend(change.field);
-        history::record(&mut tx, &tenant, id, "FIELD", change).await?;
+        history::record(&mut tx, &actor, id, "FIELD", change).await?;
     }
     tx.commit().await?;
     if !changed.is_empty() {
         announce(
             &state,
-            &tenant,
+            &actor,
             "task_updated",
             id,
             data.project_id,
@@ -576,6 +598,7 @@ async fn update(
         )
         .await;
     }
+    notify_assignee(&state, &actor, Some(&before), &data).await;
     Ok(Json(Data { data }))
 }
 
@@ -589,6 +612,7 @@ async fn remove(
     Path(id): Path<Id>,
 ) -> ApiResult<StatusCode> {
     tenant.require(Permission::TaskDelete)?;
+    let actor = tenant.actor();
     let project = find(&state.db, &tenant, id).await?.project_id;
     let mut tx = state.db.begin().await?;
     let ids: Vec<Id> = sqlx::query_scalar(
@@ -609,13 +633,13 @@ async fn remove(
         .bind(task)
         .execute(&mut *tx)
         .await?;
-        history::record(&mut tx, &tenant, task, "DELETED", Change::default()).await?;
+        history::record(&mut tx, &actor, task, "DELETED", Change::default()).await?;
     }
     tx.commit().await?;
     for task in ids {
         announce(
             &state,
-            &tenant,
+            &actor,
             "task_updated",
             task,
             project,
