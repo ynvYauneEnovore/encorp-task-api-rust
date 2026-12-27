@@ -8,13 +8,14 @@ use std::sync::Arc;
 use axum::{
     Router,
     body::Body,
-    http::{Request, StatusCode},
+    http::{Request, StatusCode, header},
 };
 use encorp_task_api::{app, config::Config, state::AppState};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::MySqlPool;
 use tower::ServiceExt;
+use uuid::Uuid;
 
 use keycloak::Keycloak;
 
@@ -55,13 +56,66 @@ impl Api {
     }
 
     pub async fn get(&self, path: &str) -> (StatusCode, Value) {
-        let request = Request::get(path).body(Body::empty()).unwrap();
-        let response = self.router.clone().oneshot(request).await.unwrap();
+        self.call("GET", path, None, None).await
+    }
+
+    pub async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        tenant: Option<Uuid>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder().method(method).uri(path);
+        if let Some(token) = token {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        if let Some(tenant) = tenant {
+            request = request.header("x-tenant-id", tenant.to_string());
+        }
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         let status = response.status();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    pub async fn tenant(&self, name: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query("INSERT INTO tenants (id, name, subdomain) VALUES (?, ?, ?)")
+            .bind(id.hyphenated())
+            .bind(name)
+            .bind(name)
+            .execute(&self.db)
+            .await
+            .unwrap();
+        id
+    }
+
+    /// Registra a la persona por la API y la une a la organización.
+    pub async fn member(&self, subject: &str, tenant: Uuid, role: &str, active: bool) -> Uuid {
+        let token = self.keycloak.token(subject);
+        let (status, body) = self.call("PUT", "/v1/me", Some(&token), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO memberships (id, staff_id, tenant_id, role, is_active) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(id.hyphenated())
+        .bind(body["data"]["staff"]["id"].as_str().unwrap())
+        .bind(tenant.hyphenated())
+        .bind(role)
+        .bind(active)
+        .execute(&self.db)
+        .await
+        .unwrap();
+        id
     }
 }
