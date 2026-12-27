@@ -4,16 +4,27 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{FromRow, MySqlPool};
 
-use super::commit::{PushedCommit, first_line, references};
+use super::{
+    commit::{PushedCommit, first_line, references},
+    explain::{self, Pending},
+};
 use crate::{
     access::Actor,
     error::{ApiResult, AppError, Problem},
     id::Id,
     state::AppState,
-    tasks::{self, NewTask},
+    tasks::{self, NewTask, Task},
 };
 
 pub const MAX_BYTES: usize = 25 * 1024 * 1024;
+/// Commits de un mismo envío que se explican con IA.
+const MAX_EXPLAINED: usize = 10;
+
+enum Registered {
+    Repeated,
+    /// Con la tarea que creó, si creó una.
+    New(Actor, Option<Box<Task>>),
+}
 
 #[derive(Deserialize)]
 struct RepositoryRef {
@@ -106,12 +117,25 @@ async fn push(state: &AppState, push: Push) -> ApiResult<bool> {
         return Ok(false);
     };
     let branch = push.reference.strip_prefix("refs/heads/");
-    for commit in push.commits.iter().filter(|commit| commit.distinct) {
+    let mut pending = Vec::new();
+    for commit in push.commits.into_iter().filter(|commit| commit.distinct) {
         // Un commit que falla no impide registrar los demás.
-        if let Err(error) = register(state, &repository, branch, commit).await {
-            tracing::error!(%error, commit = commit.short_id(), "no se pudo procesar el commit");
+        match register(state, &repository, branch, &commit).await {
+            Ok(Registered::Repeated) => {}
+            Ok(Registered::New(actor, task)) => pending.push(Pending {
+                actor,
+                repository_id: repository.id,
+                repository: repository.full_name.clone(),
+                commit,
+                task: task.map(|task| *task),
+            }),
+            Err(error) => {
+                tracing::error!(%error, commit = commit.short_id(), "no se pudo procesar el commit");
+            }
         }
     }
+    pending.truncate(MAX_EXPLAINED);
+    explain::in_background(state, pending);
     Ok(true)
 }
 
@@ -120,7 +144,7 @@ async fn register(
     repository: &Linked,
     branch: Option<&str>,
     commit: &PushedCommit,
-) -> ApiResult<()> {
+) -> ApiResult<Registered> {
     let inserted = sqlx::query(
         "INSERT IGNORE INTO github_push_events (repository_id, commit_id, repository, author, message, created_at)
          VALUES (?, ?, ?, ?, ?, ?)",
@@ -136,7 +160,7 @@ async fn register(
     .rows_affected();
     // GitHub reenvía los webhooks: lo que ya está registrado no se repite.
     if inserted == 0 {
-        return Ok(());
+        return Ok(Registered::Repeated);
     }
     let actor = Actor {
         tenant_id: repository.tenant_id,
@@ -157,6 +181,7 @@ async fn register(
             .await?;
         }
     }
+    let mut created = None;
     if repository.creates_tasks && commit.deserves_task(&repository.key_code) {
         let task = NewTask {
             description: Some(commit.task_description(&repository.full_name, branch)),
@@ -172,6 +197,7 @@ async fn register(
         .bind(&commit.id)
         .execute(&state.db)
         .await?;
+        created = Some(Box::new(task));
     }
     let payload = json!({
         "project_id": repository.project_id,
@@ -182,7 +208,7 @@ async fn register(
         .realtime
         .tenant(repository.tenant_id, "github_push", payload)
         .await;
-    Ok(())
+    Ok(Registered::New(actor, created))
 }
 
 async fn build(state: &AppState, event: WorkflowEvent) -> ApiResult<bool> {
