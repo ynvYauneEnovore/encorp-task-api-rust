@@ -10,13 +10,14 @@ use serde::Serialize;
 use sqlx::FromRow;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
-use uuid::{Uuid, fmt::Hyphenated};
+use uuid::Uuid;
 
 use crate::{
     access::{Permission, TenantContext, TenantSlot},
     auth::CurrentUser,
     error::{ApiResult, Problem},
     http::{Page, Paging, Query},
+    id::Id,
     state::AppState,
 };
 
@@ -67,8 +68,8 @@ pub async fn record(State(state): State<AppState>, mut request: Request, next: N
            (id, tenant_id, actor_sub, actor_name, method, entity, entity_id, path, status_code)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(Uuid::now_v7().hyphenated())
-    .bind(slot.0.get().map(|id| id.hyphenated()))
+    .bind(Id::new())
+    .bind(slot.0.get().copied())
     .bind(actor.as_ref().map(|a| truncate(&a.subject, 64)))
     .bind(
         actor
@@ -91,8 +92,7 @@ pub async fn record(State(state): State<AppState>, mut request: Request, next: N
 
 #[derive(Serialize, ToSchema, FromRow)]
 pub struct AuditEntry {
-    #[sqlx(try_from = "Hyphenated")]
-    pub id: Uuid,
+    pub id: Id,
     pub actor_name: Option<String>,
     pub method: String,
     pub entity: String,
@@ -112,7 +112,7 @@ async fn list(
     Query(paging): Query<Paging>,
 ) -> ApiResult<Json<Page<AuditEntry>>> {
     tenant.require(Permission::AuditRead)?;
-    let tenant_id = tenant.tenant_id.hyphenated();
+    let tenant_id = tenant.tenant_id;
     let total = sqlx::query_scalar("SELECT COUNT(*) FROM audit_logs WHERE tenant_id = ?")
         .bind(tenant_id)
         .fetch_one(&state.db)
