@@ -142,7 +142,14 @@ pub fn thank(
     }
     let state = state.clone();
     tokio::spawn(async move {
-        let email = email::thanks(from, to, locale, message, &name, service.as_deref());
+        let email = email::thanks(
+            (from, &state.web.brand),
+            to,
+            locale,
+            message,
+            &name,
+            service.as_deref(),
+        );
         if let Err(error) = deliver(&state, tenant, message, &name, email).await {
             tracing::error!(%error, "no se pudo registrar el agradecimiento");
         }
@@ -201,7 +208,7 @@ async fn get(
     Path(id): Path<Id>,
 ) -> ApiResult<Json<Data<SentEmailDetail>>> {
     tenant.require(Permission::WebRead)?;
-    let mut data: SentEmailDetail = sqlx::query_as(
+    let data: SentEmailDetail = sqlx::query_as(
         "SELECT id, message_id, from_address, to_name, to_email, subject, status, created_at, html
          FROM web_sent_emails WHERE id = ? AND tenant_id = ?",
     )
@@ -210,6 +217,5 @@ async fn get(
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| AppError::NotFound("El correo no existe.".into()))?;
-    data.html = email::with_embedded_logo(&data.html);
     Ok(Json(Data { data }))
 }
