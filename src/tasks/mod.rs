@@ -1,12 +1,21 @@
+pub mod attachments;
+pub mod comments;
 pub mod dependencies;
 pub mod history;
 
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{
+    Json,
+    extract::{DefaultBodyLimit, State},
+    http::StatusCode,
+};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{Executor, FromRow, MySql, MySqlPool, QueryBuilder, types::Json as JsonText};
 use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::{router::OpenApiRouter, routes};
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 
 use crate::{
     access::{Permission, TenantContext},
@@ -27,6 +36,14 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(history::list))
         .routes(routes!(dependencies::list))
         .routes(routes!(dependencies::add, dependencies::remove))
+        .routes(routes!(comments::list, comments::create))
+        .routes(routes!(comments::remove))
+        .routes(
+            // Margen para las cabeceras del formulario; el archivo se mide aparte.
+            routes!(attachments::list, attachments::upload)
+                .layer(DefaultBodyLimit::max(attachments::MAX_BYTES + 64 * 1024)),
+        )
+        .routes(routes!(attachments::download, attachments::remove))
 }
 
 text_enum! {
