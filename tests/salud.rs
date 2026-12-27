@@ -48,4 +48,12 @@ async fn publica_el_contrato_con_los_valores_que_responde(db: MySqlPool) {
         assert!(schemas[kind].is_object(), "falta {kind}");
     }
     assert!(schemas["WebComment"].is_object() && schemas["NewWebComment"].is_object());
+
+    let mut ids = std::collections::HashSet::new();
+    for (path, operations) in contract["paths"].as_object().unwrap() {
+        for operation in operations.as_object().unwrap().values() {
+            let id = operation["operationId"].as_str().unwrap();
+            assert!(ids.insert(id), "{id} repetido en {path}");
+        }
+    }
 }
