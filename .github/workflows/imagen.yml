@@ -2,7 +2,7 @@ name: Imagen Docker
 
 on:
   pull_request:
-    paths: [Dockerfile, .dockerignore, Cargo.lock, .github/workflows/imagen.yml]
+    paths: [Dockerfile, .dockerignore, Cargo.lock, compose.yml, "docker/**", .github/workflows/imagen.yml]
   push:
     branches: [main]
     tags: ["v*"]
@@ -20,16 +20,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    services:
-      mariadb:
-        image: mariadb:10.11
-        env:
-          MARIADB_ROOT_PASSWORD: prueba
-          MARIADB_DATABASE: etask_test
-        ports: ["3306:3306"]
-        options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
-          --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -50,14 +40,12 @@ jobs:
           tags: worker-api:prueba
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Probar que arranca y aplica las migraciones
+      - name: Probar con MariaDB y Keycloak
+        env:
+          API_IMAGE: worker-api:prueba
         run: |
-          docker run -d --name api --network host \
-            -e DB_HOST=127.0.0.1 -e DB_USERNAME=root -e DB_PASSWORD=prueba -e DB_DATABASE=etask_test \
-            -e KEYCLOAK_AUTH_SERVER_URL=http://127.0.0.1:1 -e KEYCLOAK_REALM=prueba -e KEYCLOAK_CLIENT_ID=prueba \
-            worker-api:prueba
-          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors \
-            http://127.0.0.1:3000/health || { docker logs api; exit 1; }
+          docker compose up -d
+          timeout 300 ./docker/probar.sh || { docker compose logs --tail 60; exit 1; }
       - name: Entrar al registro
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
