@@ -10,6 +10,7 @@ use crate::{
     mail::Mailer,
     push::Push,
     realtime::Realtime,
+    web::Web,
 };
 
 #[derive(Clone)]
@@ -21,6 +22,7 @@ pub struct AppState {
     pub github: GithubClient,
     pub ai: Ai,
     pub push: Push,
+    pub web: Web,
     pub app_url: Arc<str>,
 }
 
@@ -37,6 +39,7 @@ impl AppState {
             github: GithubClient::new(config.github.clone())?,
             ai: Ai::new(config.ai.clone())?,
             push: Push::new(config.push.clone())?,
+            web: Web::new(config.web.clone())?,
             app_url: config.app_url.as_str().into(),
             db,
             verifier,

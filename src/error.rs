@@ -35,6 +35,8 @@ pub enum AppError {
     IdentityUnavailable,
     #[error("error de base de datos")]
     Database(#[from] sqlx::Error),
+    #[error("Demasiadas solicitudes. Intenta en un minuto.")]
+    TooManyRequests,
     #[error("error interno")]
     Internal(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -74,6 +76,7 @@ impl AppError {
             Self::Conflict(code, _) => (StatusCode::CONFLICT, code),
             Self::Upstream(code, _) => (StatusCode::BAD_GATEWAY, code),
             Self::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "file_too_large"),
+            Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::IdentityUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable"),
             Self::Database(_) | Self::Internal(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal_error")

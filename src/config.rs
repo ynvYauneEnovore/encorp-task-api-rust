@@ -1,5 +1,7 @@
 use std::{env, time::Duration};
 
+use crate::id::Id;
+
 /// Configuración leída del entorno. No implementa `Debug` para que ningún
 /// secreto termine en los registros por accidente.
 #[derive(Clone)]
@@ -17,6 +19,29 @@ pub struct Config {
     /// `None` si no se configuró `GEMINI_API_KEY`: los commits no se explican.
     pub ai: Option<AiConfig>,
     pub push: PushConfig,
+    pub web: WebConfig,
+}
+
+#[derive(Clone)]
+pub struct WebConfig {
+    /// Organización dueña del sitio público. Sin ella no hay rutas públicas de contenido.
+    pub tenant: Option<Id>,
+    /// Cuántos proxies propios agregan `X-Forwarded-For` delante de la API.
+    pub trusted_proxies: usize,
+    /// `None` si no se configuró `GITHUB_DISPATCH_TOKEN`: el sitio no se reconstruye solo.
+    pub rebuild: Option<RebuildConfig>,
+}
+
+/// Workflow de GitHub que genera el sitio público.
+#[derive(Clone)]
+pub struct RebuildConfig {
+    pub api_url: String,
+    pub token: String,
+    pub repository: String,
+    pub workflow: String,
+    pub branch: String,
+    /// Espera para juntar varios cambios en una sola reconstrucción.
+    pub delay: Duration,
 }
 
 #[derive(Clone)]
@@ -118,6 +143,29 @@ fn smtp(get: Lookup) -> Result<Option<SmtpConfig>, ConfigError> {
     }))
 }
 
+fn web(get: Lookup, github: &str) -> Result<WebConfig, ConfigError> {
+    let tenant = optional(get, "WEB_TENANT_ID")
+        .map(|id| id.parse())
+        .transpose()
+        .map_err(|_| ConfigError::Invalid("WEB_TENANT_ID"))?;
+    let rebuild = match optional(get, "GITHUB_DISPATCH_TOKEN") {
+        Some(token) => Some(RebuildConfig {
+            api_url: github.to_owned(),
+            token,
+            repository: required(get, "WEB_SITE_REPO")?,
+            workflow: optional(get, "WEB_SITE_WORKFLOW").unwrap_or_else(|| "main.yml".into()),
+            branch: optional(get, "WEB_SITE_REF").unwrap_or_else(|| "main".into()),
+            delay: Duration::from_secs(parsed(get, "WEB_SITE_DELAY_SECONDS", 60)?),
+        }),
+        None => None,
+    };
+    Ok(WebConfig {
+        tenant,
+        trusted_proxies: parsed(get, "TRUSTED_PROXIES", 1)?,
+        rebuild,
+    })
+}
+
 fn list(value: &str) -> Vec<String> {
     value
         .split(',')
@@ -139,7 +187,10 @@ impl Config {
             Some(value) => list(&value),
             None => vec![required(get, "KEYCLOAK_CLIENT_ID")?],
         };
+        let github_api =
+            optional(get, "GITHUB_API_URL").unwrap_or_else(|| "https://api.github.com".into());
         Ok(Self {
+            web: web(get, &github_api)?,
             port: parsed(get, "PORT", 3000)?,
             cors_origins: list(
                 &get("CORS_ORIGINS").unwrap_or_else(|| "http://localhost:5173".into()),
@@ -175,8 +226,7 @@ impl Config {
                 token: optional(get, "EXPO_ACCESS_TOKEN"),
             },
             github: GithubConfig {
-                api_url: optional(get, "GITHUB_API_URL")
-                    .unwrap_or_else(|| "https://api.github.com".into()),
+                api_url: github_api,
                 token: optional(get, "GITHUB_PAT"),
                 webhook_secret: optional(get, "GITHUB_WEBHOOK_SECRET"),
             },

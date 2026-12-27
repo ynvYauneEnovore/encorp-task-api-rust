@@ -11,6 +11,7 @@ pub mod github;
 pub mod health;
 pub mod http;
 pub mod id;
+pub mod images;
 pub mod import;
 pub mod mail;
 pub mod me;
@@ -28,6 +29,7 @@ pub mod tasks;
 pub mod templates;
 pub mod tenants;
 pub mod text_enum;
+pub mod web;
 pub mod work_sessions;
 
 use axum::{
@@ -97,6 +99,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(templates::router())
         .merge(reports::router())
         .merge(import::router())
+        .merge(web::router())
         .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(
@@ -104,7 +107,8 @@ pub fn app(config: &Config, state: AppState) -> Router {
             auth::authenticate,
         ))
         // Lo que se agrega después de las capas anteriores no pide token.
-        .merge(avatars::public_router());
+        .merge(avatars::public_router())
+        .merge(web::public_router());
     let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/v1", v1)
         .merge(github::webhook_router())
