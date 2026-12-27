@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::rejection::QueryRejection,
+    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -42,6 +42,19 @@ pub struct Problem {
 }
 
 impl AppError {
+    /// Un dato de la petición no cumple las reglas.
+    pub fn invalid(detail: impl Into<String>) -> Self {
+        Self::BadRequest("validation_failed", detail.into())
+    }
+
+    /// Convierte una clave repetida en un conflicto y deja igual los demás errores.
+    pub fn duplicate(error: sqlx::Error, code: &'static str, detail: &str) -> Self {
+        match error.as_database_error() {
+            Some(e) if e.is_unique_violation() => Self::Conflict(code, detail.into()),
+            _ => Self::Database(error),
+        }
+    }
+
     fn parts(&self) -> (StatusCode, &'static str) {
         match self {
             Self::BadRequest(code, _) => (StatusCode::BAD_REQUEST, code),
@@ -86,6 +99,18 @@ pub fn problem(status: StatusCode, code: &str, detail: String) -> Response {
         headers.insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
     }
     response
+}
+
+impl From<JsonRejection> for AppError {
+    fn from(rejection: JsonRejection) -> Self {
+        Self::BadRequest("invalid_body", rejection.body_text())
+    }
+}
+
+impl From<PathRejection> for AppError {
+    fn from(rejection: PathRejection) -> Self {
+        Self::BadRequest("invalid_path", rejection.body_text())
+    }
 }
 
 impl From<QueryRejection> for AppError {
