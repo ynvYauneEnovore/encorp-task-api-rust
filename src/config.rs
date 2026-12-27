@@ -9,6 +9,20 @@ pub struct Config {
     pub request_timeout: Duration,
     pub db: DbConfig,
     pub keycloak: KeycloakConfig,
+    /// Dirección del panel, para los enlaces de los correos.
+    pub app_url: String,
+    /// `None` si no se configuró `SMTP_HOST`: no se envían correos.
+    pub smtp: Option<SmtpConfig>,
+}
+
+#[derive(Clone)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    /// TLS desde el inicio de la conexión en lugar de STARTTLS.
+    pub secure: bool,
+    pub credentials: Option<(String, String)>,
+    pub from: String,
 }
 
 #[derive(Clone)]
@@ -55,6 +69,28 @@ fn parsed<T: std::str::FromStr>(
     }
 }
 
+fn optional(get: Lookup, name: &str) -> Option<String> {
+    get(name).filter(|v| !v.trim().is_empty())
+}
+
+fn smtp(get: Lookup) -> Result<Option<SmtpConfig>, ConfigError> {
+    let Some(host) = optional(get, "SMTP_HOST") else {
+        return Ok(None);
+    };
+    let port = parsed(get, "SMTP_PORT", 587)?;
+    let credentials = match optional(get, "SMTP_USER") {
+        Some(user) => Some((user, required(get, "SMTP_PASSWORD")?)),
+        None => None,
+    };
+    Ok(Some(SmtpConfig {
+        host,
+        port,
+        secure: parsed(get, "SMTP_SECURE", port == 465)?,
+        credentials,
+        from: required(get, "SMTP_FROM")?,
+    }))
+}
+
 fn list(value: &str) -> Vec<String> {
     value
         .split(',')
@@ -94,6 +130,11 @@ impl Config {
                 issuer: format!("{}/realms/{}", base.trim_end_matches('/'), realm),
                 allowed_clients: clients,
             },
+            app_url: optional(get, "APP_URL")
+                .unwrap_or_else(|| "http://localhost:5173".into())
+                .trim_end_matches('/')
+                .to_owned(),
+            smtp: smtp(get)?,
         })
     }
 }
