@@ -26,35 +26,55 @@ GitHub, Gemini, el correo, los avisos al teléfono y el sitio son opcionales: ca
 
 ## Empezar
 
-Necesitas [Rust](https://rustup.rs) 1.94 o posterior, MariaDB 10.10 o posterior y un servidor [Keycloak](https://www.keycloak.org), que se encarga del inicio de sesión.
-
-1. Descarga el proyecto:
+Solo necesitas [Docker](https://docs.docker.com/get-docker/). Esto levanta la API, la base de datos y el inicio de sesión:
 
 ```bash
 git clone https://github.com/ynvYauneEnovore/encorp-task-api-rust.git
 ```
 
-2. Entra a la carpeta y crea tu configuración:
-
 ```bash
-cd encorp-task-api-rust && cp .env.example .env
+cd encorp-task-api-rust
 ```
 
-3. Si no tienes MariaDB, levanta una de prueba con Docker. Con ella, en `.env` van `DB_USERNAME=root` y `DB_PASSWORD=worker`:
-
 ```bash
-docker run -d --name worker-db -e MARIADB_ROOT_PASSWORD=worker -e MARIADB_DATABASE=etask_dev -p 3306:3306 mariadb:10.11
+docker compose up -d
 ```
 
-4. Completa en `.env` los datos de Keycloak y arranca. Las tablas se crean solas:
+La primera vez tarda, porque descarga las imágenes. Para comprobar que quedó bien, este script inicia sesión y crea una organización, un proyecto y una tarea:
+
+```bash
+./docker/probar.sh
+```
+
+| Dirección | Qué es | Entrar con |
+|---|---|---|
+| <http://localhost:3000/reference> | Documentación para probar cada ruta | Un token |
+| <http://localhost:8080> | Keycloak, para crear personas y clientes | `admin` / `admin` |
+| `localhost:3307` | MariaDB, base `worker` | `root` / `worker` |
+
+La persona de prueba es `demo`, con clave `demo`, y administra la plataforma. Este comando devuelve su token en `access_token`:
+
+```bash
+curl http://localhost:8080/realms/worker/protocol/openid-connect/token -d client_id=worker -d grant_type=password -d username=demo -d password=demo
+```
+
+Para apagar todo, usa `docker compose down`; los datos se conservan. Las claves son de ejemplo: no uses `compose.yml` en un servidor.
+
+### Desarrollar
+
+Con [Rust](https://rustup.rs) 1.94 o posterior puedes correr tu propio código. Deja la base y Keycloak en Docker y detén la API:
+
+```bash
+docker compose stop api
+```
+
+Copia `.env.example` a `.env` y completa `DB_PORT=3307`, `DB_USERNAME=root`, `DB_PASSWORD=worker`, `DB_DATABASE=worker`, `KEYCLOAK_AUTH_SERVER_URL=http://localhost:8080`, `KEYCLOAK_REALM=worker` y `KEYCLOAK_CLIENT_ID=worker`. El puerto 3000 lo reserva Docker, así que usa otro, como `PORT=3001`.
 
 ```bash
 cargo run
 ```
 
-La documentación interactiva queda en <http://localhost:3000/reference> y el estado en <http://localhost:3000/health>.
-
-### Primer uso
+### Primer uso con tu propio Keycloak
 
 1. En Keycloak, asigna el rol de realm `ADMIN` a quien administrará la plataforma.
 2. Esa persona inicia sesión y llama a `PUT /v1/me`, que registra su perfil.
@@ -73,6 +93,8 @@ Todas las variables están explicadas en [`.env.example`](.env.example). Estas n
 |---|---|
 | `DB_HOST`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | Conexión a MariaDB |
 | `KEYCLOAK_AUTH_SERVER_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` | Quién emite los tokens |
+
+Los correos del sitio usan el nombre, el enlace y el contacto de las variables `WEB_BRAND_*`.
 
 En producción, define también `CORS_ORIGINS` con la dirección de tu frontend.
 
@@ -124,7 +146,7 @@ El código está en `src/`, con un archivo o carpeta por módulo. `src/access` d
 Cada prueba crea su propia base, así que el usuario de `DATABASE_URL` debe poder crear bases. No necesitan Keycloak ni otros servicios: los simulan.
 
 ```bash
-DATABASE_URL=mysql://root:worker@127.0.0.1:3306/etask_dev cargo test
+DATABASE_URL=mysql://root:worker@127.0.0.1:3307/worker cargo test
 ```
 
 ## Despliegue
@@ -149,5 +171,3 @@ Las ideas, los reportes y los cambios son bienvenidos: empieza por [CONTRIBUTING
 ## Licencia
 
 [MIT](LICENSE) © 2026 Yovan R. Enovore.
-
-La licencia cubre el código. El nombre y el logo de OpenRed son de sus dueños: si instalas tu propia versión, cambia los datos de contacto en `src/web/email.rs` y el logo en `src/web/logo.png`.
