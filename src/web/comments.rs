@@ -96,6 +96,8 @@ pub struct Comment {
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CommentFilter {
+    /// Solo ese comentario: así lo abren los enlaces de los avisos.
+    id: Option<Id>,
     status: Option<CommentStatus>,
     post_id: Option<Id>,
 }
@@ -236,6 +238,9 @@ async fn list(
         query
             .push(" WHERE c.tenant_id = ")
             .push_bind(tenant.tenant_id);
+        if let Some(id) = filter.id {
+            query.push(" AND c.id = ").push_bind(id);
+        }
         if let Some(status) = filter.status {
             query.push(" AND c.status = ").push_bind(status.as_str());
         }

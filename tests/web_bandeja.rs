@@ -205,6 +205,14 @@ async fn modera_y_responde_comentarios(db: MySqlPool) {
     );
     assert!(list[1]["is_staff_reply"] == true && list[0].get("email").is_none());
 
+    // El comentario y su respuesta son dos; el enlace del aviso abre solo uno.
+    let only = format!("/v1/web/comments?id={id}");
+    let (_, body) = api.act("beto", tenant, "GET", &only, NOTHING).await;
+    assert_eq!(
+        (&body["meta"]["total"], &body["data"][0]["id"]),
+        (&json!(1), &json!(id))
+    );
+
     let moderate = format!("/v1/web/comments/{id}");
     let other = api.tenant("otra").await;
     api.member("omar", other, "ADMIN", true).await;
@@ -285,6 +293,13 @@ async fn recibe_agradece_y_responde_mensajes(db: MySqlPool) {
         .await;
     assert_eq!(listed["meta"]["total"], 2);
     let id = listed["data"][0]["id"].as_str().unwrap().to_owned();
+    // Los enlaces de los avisos abren un solo mensaje.
+    let only = format!("/v1/web/messages?id={id}");
+    let (_, body) = api.act("ana", tenant, "GET", &only, NOTHING).await;
+    assert_eq!(
+        (&body["meta"]["total"], &body["data"][0]["id"]),
+        (&json!(1), &json!(id))
+    );
     let answer = json!({ "subject": " Re:\n Web ", "content": "Hola\nZoe" });
     let (status, body) = api
         .act(

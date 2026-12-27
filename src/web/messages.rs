@@ -96,6 +96,8 @@ pub struct Message {
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct MessageFilter {
+    /// Solo ese mensaje: así lo abren los enlaces de los avisos.
+    id: Option<Id>,
     status: Option<MessageStatus>,
     /// Busca en los datos de contacto y el texto.
     q: Option<String>,
@@ -286,6 +288,9 @@ async fn list(
         query
             .push(" WHERE m.tenant_id = ")
             .push_bind(tenant.tenant_id);
+        if let Some(id) = filter.id {
+            query.push(" AND m.id = ").push_bind(id);
+        }
         if let Some(status) = filter.status {
             query.push(" AND m.status = ").push_bind(status.as_str());
         }
