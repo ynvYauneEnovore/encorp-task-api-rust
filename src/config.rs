@@ -8,6 +8,7 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     pub request_timeout: Duration,
     pub db: DbConfig,
+    pub keycloak: KeycloakConfig,
 }
 
 #[derive(Clone)]
@@ -18,6 +19,13 @@ pub struct DbConfig {
     pub password: String,
     pub database: String,
     pub max_connections: u32,
+}
+
+#[derive(Clone)]
+pub struct KeycloakConfig {
+    pub issuer: String,
+    /// Clientes de Keycloak cuyos tokens se aceptan (claim `azp`).
+    pub allowed_clients: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -62,6 +70,12 @@ impl Config {
     }
 
     pub fn from_lookup(get: Lookup) -> Result<Self, ConfigError> {
+        let base = required(get, "KEYCLOAK_AUTH_SERVER_URL")?;
+        let realm = required(get, "KEYCLOAK_REALM")?;
+        let clients = match get("KEYCLOAK_ALLOWED_CLIENTS").filter(|v| !v.trim().is_empty()) {
+            Some(value) => list(&value),
+            None => vec![required(get, "KEYCLOAK_CLIENT_ID")?],
+        };
         Ok(Self {
             port: parsed(get, "PORT", 3000)?,
             cors_origins: list(
@@ -76,6 +90,10 @@ impl Config {
                 database: required(get, "DB_DATABASE")?,
                 max_connections: parsed(get, "DB_MAX_CONNECTIONS", 10)?,
             },
+            keycloak: KeycloakConfig {
+                issuer: format!("{}/realms/{}", base.trim_end_matches('/'), realm),
+                allowed_clients: clients,
+            },
         })
     }
 }
@@ -86,6 +104,9 @@ mod tests {
 
     fn lookup(name: &str) -> Option<String> {
         let value = match name {
+            "KEYCLOAK_AUTH_SERVER_URL" => "https://auth.test/",
+            "KEYCLOAK_REALM" => "etask",
+            "KEYCLOAK_CLIENT_ID" => "ui",
             "DB_HOST" => "localhost",
             "DB_USERNAME" => "u",
             "DB_DATABASE" => "d",
@@ -95,8 +116,10 @@ mod tests {
     }
 
     #[test]
-    fn applies_defaults() {
+    fn builds_issuer_and_defaults() {
         let config = Config::from_lookup(&lookup).ok().unwrap();
+        assert_eq!(config.keycloak.issuer, "https://auth.test/realms/etask");
+        assert_eq!(config.keycloak.allowed_clients, ["ui"]);
         assert_eq!(config.port, 3000);
     }
 

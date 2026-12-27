@@ -1,6 +1,10 @@
 //! Levanta la API sobre la base de cada prueba.
 #![allow(dead_code)]
 
+pub mod keycloak;
+
+use std::sync::Arc;
+
 use axum::{
     Router,
     body::Body,
@@ -12,9 +16,12 @@ use serde_json::Value;
 use sqlx::MySqlPool;
 use tower::ServiceExt;
 
+use keycloak::Keycloak;
+
 pub struct Api {
     router: Router,
     pub db: MySqlPool,
+    pub keycloak: Keycloak,
 }
 
 impl Api {
@@ -31,13 +38,19 @@ impl Api {
             {
                 Some("sin-uso".into())
             }
+            name if name.starts_with("KEYCLOAK_") => Some("sin-uso".into()),
             _ => None,
         })
         .unwrap_or_else(|error| panic!("{error}"));
-        let state = AppState { db: db.clone() };
+        let keycloak = Keycloak::start().await;
+        let state = AppState {
+            db: db.clone(),
+            verifier: Arc::new(keycloak.verifier()),
+        };
         Self {
             router: app(&config, state),
             db,
+            keycloak,
         }
     }
 

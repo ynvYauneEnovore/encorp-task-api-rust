@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -16,18 +17,40 @@ use tower_http::{
     timeout::TimeoutLayer,
     trace::TraceLayer,
 };
-use utoipa::OpenApi;
+use utoipa::{
+    Modify, OpenApi,
+    openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
+};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::{config::Config, state::AppState};
 
 #[derive(OpenApi)]
-#[openapi(info(
-    title = "WORKER API",
-    description = "Tareas, proyectos y contenido web de WORKER."
-))]
+#[openapi(
+    info(title = "WORKER API", description = "Tareas, proyectos y contenido web de WORKER."),
+    modifiers(&KeycloakSecurity)
+)]
 struct ApiDoc;
+
+struct KeycloakSecurity;
+
+impl Modify for KeycloakSecurity {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        openapi
+            .components
+            .get_or_insert_default()
+            .add_security_scheme(
+                "keycloak",
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .bearer_format("JWT")
+                        .build(),
+                ),
+            );
+    }
+}
 
 pub fn app(config: &Config, state: AppState) -> Router {
     let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi()).split_for_parts();
