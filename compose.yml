@@ -1,0 +1,48 @@
+# Todo lo necesario para probar la API en tu equipo: `docker compose up`.
+# Las claves son de ejemplo: no uses este archivo en un servidor.
+name: worker
+
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: worker
+      MARIADB_DATABASE: worker
+    ports: ["127.0.0.1:3307:3306"]
+    volumes: ["datos:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes: ["./docker/keycloak.json:/opt/keycloak/data/import/worker.json:ro"]
+    # El 3000 es de la API, que comparte la red de este servicio.
+    ports: ["127.0.0.1:8080:8080", "127.0.0.1:3000:3000"]
+
+  api:
+    image: ${API_IMAGE:-ghcr.io/ynvyauneenovore/encorp-task-api-rust:latest}
+    platform: linux/amd64
+    # Así `localhost:8080` es Keycloak tanto para ti como para la API, y los tokens valen en ambos lados.
+    network_mode: service:keycloak
+    depends_on:
+      db: { condition: service_healthy }
+      keycloak: { condition: service_started }
+    restart: on-failure
+    environment:
+      DB_HOST: db
+      DB_USERNAME: root
+      DB_PASSWORD: worker
+      DB_DATABASE: worker
+      KEYCLOAK_AUTH_SERVER_URL: http://localhost:8080
+      KEYCLOAK_REALM: worker
+      KEYCLOAK_CLIENT_ID: worker
+
+volumes:
+  datos:
