@@ -1,6 +1,8 @@
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr};
 
-use encorp_task_api::{app, auth::TokenVerifier, config::Config, db, state::AppState, templates};
+use encorp_task_api::{
+    app, auth::TokenVerifier, config::Config, db, state::AppState, templates, web,
+};
 use tokio::{net::TcpListener, signal};
 use tracing_subscriber::EnvFilter;
 
@@ -21,10 +23,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let state = AppState::new(&config, pool.clone(), TokenVerifier::new(&config.keycloak)?)?;
     templates::schedule(state.clone());
+    web::rebuild::schedule(state.clone());
     let realtime = state.realtime.clone();
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, config.port)).await?;
     tracing::info!(port = config.port, "WORKER API lista");
-    axum::serve(listener, app(&config, state))
+    let service = app(&config, state).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service)
         .with_graceful_shutdown(async move {
             shutdown().await;
             realtime.close().await;
