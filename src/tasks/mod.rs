@@ -96,18 +96,35 @@ pub struct Task {
 
 #[derive(Deserialize, ToSchema)]
 pub struct NewTask {
-    project_id: Id,
-    title: String,
-    description: Option<String>,
-    status: Option<TaskStatus>,
-    priority: Option<Priority>,
-    assigned_membership_id: Option<Id>,
+    pub project_id: Id,
+    pub title: String,
+    pub description: Option<String>,
+    pub status: Option<TaskStatus>,
+    pub priority: Option<Priority>,
+    pub assigned_membership_id: Option<Id>,
     /// Convierte la tarea en subtarea. Una subtarea no puede tener subtareas.
-    parent_task_id: Option<Id>,
-    milestone_id: Option<Id>,
-    due_date: Option<NaiveDate>,
+    pub parent_task_id: Option<Id>,
+    pub milestone_id: Option<Id>,
+    pub due_date: Option<NaiveDate>,
     #[serde(default)]
-    labels: Vec<String>,
+    pub labels: Vec<String>,
+}
+
+impl NewTask {
+    pub fn titled(project_id: Id, title: String) -> Self {
+        Self {
+            project_id,
+            title,
+            description: None,
+            status: None,
+            priority: None,
+            assigned_membership_id: None,
+            parent_task_id: None,
+            milestone_id: None,
+            due_date: None,
+            labels: Vec::new(),
+        }
+    }
 }
 
 /// Solo cambia lo que se envía; `null` borra el valor en los campos opcionales.
@@ -282,6 +299,16 @@ where
         .ok_or_else(|| AppError::NotFound("La tarea no existe.".into()))
 }
 
+/// Tarea por su identificador, sin mirar quién la pide.
+async fn fetch<'e, E>(db: E, tenant: Id, id: Id) -> sqlx::Result<Task>
+where
+    E: Executor<'e, Database = MySql>,
+{
+    let mut query = from_tasks(COLUMNS, tenant);
+    query.push(" AND t.id = ").push_bind(id);
+    query.build_query_as().fetch_one(db).await
+}
+
 /// Avisa a la organización de que algo cambió en una tarea.
 pub async fn announce(
     state: &AppState,
@@ -442,6 +469,107 @@ async fn counts(
     Ok(Json(Data { data }))
 }
 
+/// Guarda una tarea ya validada, la anota en el historial y avisa.
+pub async fn insert(state: &AppState, actor: &Actor, task: NewTask) -> ApiResult<Task> {
+    let title = text("title", &task.title, 200)?;
+    let description = description(task.description)?;
+    let labels = labels(task.labels)?;
+
+    let id = Id::new();
+    let mut tx = state.db.begin().await?;
+    let number = sqlx::query(
+        "UPDATE projects SET last_task_number = LAST_INSERT_ID(last_task_number + 1) WHERE id = ?",
+    )
+    .bind(task.project_id)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
+    sqlx::query(
+        "INSERT INTO tasks (id, tenant_id, project_id, sequence_num, title, description, status, priority,
+                            assigned_membership_id, parent_task_id, milestone_id, due_date, labels)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(actor.tenant_id)
+    .bind(task.project_id)
+    .bind(number)
+    .bind(title)
+    .bind(description)
+    .bind(task.status.unwrap_or(TaskStatus::Backlog).as_str())
+    .bind(task.priority.unwrap_or(Priority::Medium).as_str())
+    .bind(task.assigned_membership_id)
+    .bind(task.parent_task_id)
+    .bind(task.milestone_id)
+    .bind(task.due_date)
+    .bind(JsonText(labels))
+    .execute(&mut *tx)
+    .await?;
+    history::record(&mut tx, actor, id, "CREATED", Change::default()).await?;
+    let data = fetch(&mut *tx, actor.tenant_id, id).await?;
+    tx.commit().await?;
+    announce(
+        state,
+        actor,
+        "task_updated",
+        id,
+        data.project_id,
+        "created",
+        &[],
+    )
+    .await;
+    notify_assignee(state, actor, None, &data).await;
+    Ok(data)
+}
+
+/// Marca como terminada la tarea que un commit dice cerrar; no hace nada si ya lo estaba.
+pub async fn close_by_commit(
+    state: &AppState,
+    actor: &Actor,
+    project: Id,
+    number: i32,
+    commit: &str,
+    message: &str,
+) -> ApiResult<()> {
+    let mut tx = state.db.begin().await?;
+    let id: Option<Id> = sqlx::query_scalar(
+        "SELECT id FROM tasks WHERE project_id = ? AND sequence_num = ? AND status <> 'DONE'
+         AND deleted_at IS NULL FOR UPDATE",
+    )
+    .bind(project)
+    .bind(number)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(id) = id else {
+        return Ok(());
+    };
+    sqlx::query("UPDATE tasks SET status = 'DONE' WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let change = Change {
+        field: Some("status"),
+        new: Some(commit.chars().take(12).collect()),
+        ..Change::default()
+    };
+    history::record(&mut tx, actor, id, "CLOSED_BY_COMMIT", change).await?;
+    let task = fetch(&mut *tx, actor.tenant_id, id).await?;
+    tx.commit().await?;
+    announce(
+        state,
+        actor,
+        "task_updated",
+        id,
+        project,
+        "updated",
+        &["status"],
+    )
+    .await;
+    let assignee: Vec<Id> = task.assigned_membership_id.into_iter().collect();
+    let meta = json!({ "commit_id": commit, "excerpt": message });
+    notifications::notify(state, actor, Kind::ClosedByCommit, &task, &assignee, meta).await;
+    Ok(())
+}
+
 /// Crea una tarea y le da el siguiente número de su proyecto
 #[utoipa::path(post, path = "/tasks", tag = "tareas", security(("keycloak" = [])),
     params(("X-Tenant-Id" = Option<Uuid>, Header)), request_body = NewTask,
@@ -452,7 +580,6 @@ async fn create(
     Body(body): Body<NewTask>,
 ) -> ApiResult<(StatusCode, Json<Data<Task>>)> {
     tenant.require(Permission::TaskCreate)?;
-    let actor = tenant.actor();
     projects::find(&state.db, &tenant, body.project_id).await?;
     if let Some(member) = body.assigned_membership_id {
         projects::require_member(&state.db, tenant.tenant_id, member).await?;
@@ -463,53 +590,7 @@ async fn create(
     if let Some(parent) = body.parent_task_id {
         check_parent(&state.db, body.project_id, parent, None).await?;
     }
-    let title = text("title", &body.title, 200)?;
-    let description = description(body.description)?;
-    let labels = labels(body.labels)?;
-
-    let id = Id::new();
-    let mut tx = state.db.begin().await?;
-    let number = sqlx::query(
-        "UPDATE projects SET last_task_number = LAST_INSERT_ID(last_task_number + 1) WHERE id = ?",
-    )
-    .bind(body.project_id)
-    .execute(&mut *tx)
-    .await?
-    .last_insert_id();
-    sqlx::query(
-        "INSERT INTO tasks (id, tenant_id, project_id, sequence_num, title, description, status, priority,
-                            assigned_membership_id, parent_task_id, milestone_id, due_date, labels)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(id)
-    .bind(tenant.tenant_id)
-    .bind(body.project_id)
-    .bind(number)
-    .bind(title)
-    .bind(description)
-    .bind(body.status.unwrap_or(TaskStatus::Backlog).as_str())
-    .bind(body.priority.unwrap_or(Priority::Medium).as_str())
-    .bind(body.assigned_membership_id)
-    .bind(body.parent_task_id)
-    .bind(body.milestone_id)
-    .bind(body.due_date)
-    .bind(JsonText(labels))
-    .execute(&mut *tx)
-    .await?;
-    history::record(&mut tx, &actor, id, "CREATED", Change::default()).await?;
-    let data = find(&mut *tx, &tenant, id).await?;
-    tx.commit().await?;
-    announce(
-        &state,
-        &actor,
-        "task_updated",
-        id,
-        data.project_id,
-        "created",
-        &[],
-    )
-    .await;
-    notify_assignee(&state, &actor, None, &data).await;
+    let data = insert(&state, &tenant.actor(), body).await?;
     Ok((StatusCode::CREATED, Json(Data { data })))
 }
 
@@ -577,9 +658,7 @@ async fn update(
     .execute(&mut *tx)
     .await?;
     // Sin filtrar por visibilidad: quien se quita una tarea ajena a sus proyectos deja de verla.
-    let mut query = from_tasks(COLUMNS, tenant.tenant_id);
-    query.push(" AND t.id = ").push_bind(id);
-    let data: Task = query.build_query_as().fetch_one(&mut *tx).await?;
+    let data = fetch(&mut *tx, tenant.tenant_id, id).await?;
     let mut changed = Vec::new();
     for change in history::diff(&before, &data) {
         changed.extend(change.field);
