@@ -33,3 +33,16 @@ async fn una_ruta_inexistente_responde_con_el_formato_de_error(db: MySqlPool) {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body["code"], "route_not_found");
 }
+
+#[sqlx::test]
+async fn publica_el_contrato_con_los_valores_que_responde(db: MySqlPool) {
+    let api = Api::new(db).await;
+    let (status, contract) = api.get("/openapi.json").await;
+    let schemas = &contract["components"]["schemas"];
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(schemas["TaskStatus"]["enum"][2], "IN_PROGRESS");
+    assert_eq!(schemas["Permission"]["enum"][0], "tenant:update");
+    // Los comentarios de tareas y los del blog son tipos distintos.
+    assert!(schemas["Comment"]["properties"]["content"].is_object());
+    assert!(schemas["WebComment"].is_object() && schemas["NewWebComment"].is_object());
+}
