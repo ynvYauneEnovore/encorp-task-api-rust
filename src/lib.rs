@@ -9,9 +9,11 @@ pub mod http;
 pub mod id;
 pub mod me;
 pub mod members;
+pub mod projects;
 pub mod staff;
 pub mod state;
 pub mod tenants;
+pub mod text_enum;
 
 use axum::{
     Router,
@@ -66,6 +68,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(me::router())
         .merge(tenants::router())
         .merge(members::router())
+        .merge(projects::router())
         .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), audit::record))
         .route_layer(middleware::from_fn_with_state(
