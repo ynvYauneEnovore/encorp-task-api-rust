@@ -233,6 +233,7 @@ async fn recibe_agradece_y_responde_mensajes(db: MySqlPool) {
         ("SMTP_FROM", "WORKER <no-reply@example.com>"),
         ("WEB_REPLY_FROM", "Equipo <hola@example.com>"),
         ("WEB_NOTIFY_EMAIL", "equipo@example.com"),
+        ("WEB_BRAND_NAME", "Luz"),
     ];
     let (api, tenant) = site(db, &env).await;
     let path = "/v1/site/messages";
@@ -259,7 +260,7 @@ async fn recibe_agradece_y_responde_mensajes(db: MySqlPool) {
             && thanks.contains("Auto-Submitted: auto-replied")
     );
     assert!(
-        thanks.contains("Dear Zoe:") && thanks.contains("Content-ID: <logo>"),
+        thanks.contains("Dear Zoe:") && thanks.contains("Thank you for trusting Luz"),
         "{thanks}"
     );
     assert!(notice.contains("To: equipo@example.com"));
@@ -313,7 +314,7 @@ async fn recibe_agradece_y_responde_mensajes(db: MySqlPool) {
     );
     let (_, body) = api.act("ana", tenant, "GET", &detail, NOTHING).await;
     let html = body["data"]["html"].as_str().unwrap();
-    assert!(html.contains("data:image/png;base64,") && html.contains("Hola &lt;b&gt;"));
+    assert!(html.contains("Luz</strong>") && html.contains("Hola &lt;b&gt;"));
     let (_, body) = api
         .act("ana", tenant, "GET", "/v1/web/summary", NOTHING)
         .await;

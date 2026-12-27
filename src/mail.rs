@@ -5,8 +5,8 @@ use futures_util::TryStreamExt;
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     message::{
-        Attachment, Mailbox, MultiPart, SinglePart,
-        header::{ContentType, HeaderName, HeaderValue},
+        Mailbox, MultiPart,
+        header::{HeaderName, HeaderValue},
     },
     transport::smtp::{
         authentication::Credentials,
@@ -37,8 +37,6 @@ pub struct Email {
     pub html: String,
     /// Remitente distinto del general.
     pub from: Option<Mailbox>,
-    /// PNG que el HTML muestra con `cid:logo`.
-    pub logo: Option<&'static [u8]>,
     /// Respuesta automática: evita que otra respuesta automática la conteste.
     pub automatic: bool,
     /// Guarda una copia en la carpeta Enviados de la cuenta.
@@ -122,17 +120,7 @@ impl Mailer {
 }
 
 fn compose(email: Email, from: &Mailbox) -> Result<Message, BoxError> {
-    let html = SinglePart::html(email.html);
-    let body = MultiPart::alternative().singlepart(SinglePart::plain(email.text));
-    let body = match email.logo {
-        Some(logo) => body.multipart(
-            MultiPart::related().singlepart(html).singlepart(
-                Attachment::new_inline("logo".into())
-                    .body(logo.to_vec(), ContentType::parse("image/png")?),
-            ),
-        ),
-        None => body.singlepart(html),
-    };
+    let body = MultiPart::alternative_plain_html(email.text, email.html);
     let mut message = Message::builder()
         .from(email.from.unwrap_or_else(|| from.clone()))
         .to(email.to.parse()?)
