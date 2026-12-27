@@ -3,6 +3,10 @@ name = "encorp-task-api"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.94"
+description = "API de gestión de tareas y proyectos para equipos"
+license = "MIT"
+repository = "https://github.com/ynvYauneEnovore/encorp-task-api-rust"
+readme = "README.md"
 publish = false
 
 [dependencies]
