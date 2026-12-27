@@ -34,13 +34,13 @@ DATABASE_URL=mysql://usuario:clave@127.0.0.1:3306/etask_dev cargo test
 | Rutas | Qué hacen |
 |---|---|
 | `/v1/me` | Perfil, preferencias, foto, avisos y teléfonos |
-| `/v1/tenants`, `/v1/members` | Organizaciones, personas, roles y permisos |
+| `/v1/tenants`, `/v1/tenant`, `/v1/members` | Organizaciones, personas, roles y permisos |
 | `/v1/projects`, `/v1/milestones` | Proyectos, equipo e hitos |
-| `/v1/tasks`, `/v1/work-sessions` | Tareas, comentarios, adjuntos y tiempo |
+| `/v1/tasks` | Tareas, comentarios, adjuntos y tiempo |
 | `/v1/templates` | Plantillas y tareas que se repiten |
 | `/v1/reports` | Avance y horas, también en Excel y PDF |
 | `/v1/activity`, `/v1/audit` | Lo que pasó y quién lo hizo |
-| `/v1/commits`, `/v1/github`, `/webhooks/github` | Commits que crean o cierran tareas |
+| `/v1/commits`, `/v1/repositories`, `/v1/github`, `/webhooks/github` | Commits que crean o cierran tareas |
 | `/v1/ai` | Explicaciones de commits y su consumo |
 | `/v1/web` | Administración del sitio: blog, testimonios, comentarios y mensajes |
 | `/v1/site` | Lectura pública y formularios del sitio, sin sesión |
