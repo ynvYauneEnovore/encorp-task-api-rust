@@ -1,5 +1,6 @@
 mod client;
 mod commit;
+mod explain;
 mod history;
 mod repositories;
 mod webhook;
