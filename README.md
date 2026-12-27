@@ -58,6 +58,13 @@ docker run --env-file .env -p 3000:3000 ghcr.io/ynvyauneenovore/encorp-task-api-
 
 Dentro del contenedor, `localhost` es el propio contenedor: `DB_HOST` debe apuntar al servidor de la base.
 
+El mismo flujo anota la imagen nueva en `k8s/despliegue.yaml`, y Argo CD la lleva al clúster. Se prepara una sola vez:
+
+1. Crear el secreto `encorp-task-api-rust-env` en el espacio `ynvbo` con las variables de `.env.example`. **Las migraciones se aplican solas al arrancar**, así que `DB_DATABASE` debe ser una base propia o una copia, nunca la de otra API en uso.
+2. Aplicar `k8s/argocd/aplicacion.yaml`.
+
+El servicio interno es `encorp-task-api-rust:3000`; no recibe tráfico de fuera hasta que se le asigne un dominio.
+
 Debe correr **una sola réplica**: los cambios en vivo y los límites de peticiones se guardan en memoria.
 
 ## Convenciones
