@@ -159,6 +159,7 @@ async fn modera_y_responde_comentarios(db: MySqlPool) {
             (&list[0]["type"], &list[0]["actor_name"]),
             (&json!("WEB_COMMENT"), &json!("Zoe"))
         );
+        assert_eq!(list[0]["tenant_id"], json!(tenant));
     }
     let (_, body) = api
         .act("caro", tenant, "GET", "/v1/me/notifications", NOTHING)
