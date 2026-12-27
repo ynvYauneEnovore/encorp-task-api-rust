@@ -93,6 +93,18 @@ pub async fn find(db: &MySqlPool, tenant: &TenantContext, id: Id) -> ApiResult<P
     .ok_or_else(|| AppError::NotFound("El proyecto no existe.".into()))
 }
 
+/// Personas activas que pueden ver el proyecto.
+pub async fn audience(db: &MySqlPool, project: Id) -> sqlx::Result<Vec<Id>> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT m.staff_id FROM projects p JOIN memberships m ON m.tenant_id = p.tenant_id
+         WHERE p.id = ? AND m.is_active = 1 AND (m.role IN ('ADMIN', 'MANAGER')
+           OR EXISTS (SELECT 1 FROM project_assignments a WHERE a.membership_id = m.id AND a.project_id = p.id))",
+    )
+    .bind(project)
+    .fetch_all(db)
+    .await
+}
+
 /// Mismo formato que reconoce el webhook en los commits: `WEB`, `API-V2`.
 fn key_code(value: &str) -> ApiResult<String> {
     let value = text("key_code", value, 20)?.to_uppercase();
