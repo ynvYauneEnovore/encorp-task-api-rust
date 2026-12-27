@@ -3,6 +3,8 @@ use std::{collections::BTreeSet, str::FromStr};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::text_enum;
+
 macro_rules! permissions {
     ($($variant:ident => $name:literal),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -53,45 +55,17 @@ impl FromStr for Permission {
     }
 }
 
-/// Rol de una persona dentro de una organización.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum Role {
-    Admin,
-    Manager,
-    User,
-    Viewer,
-}
-
-/// La columna es un `ENUM` de MariaDB y sqlx la entrega como texto.
-impl TryFrom<String> for Role {
-    type Error = UnknownRole;
-
-    fn try_from(value: String) -> Result<Self, UnknownRole> {
-        match value.as_str() {
-            "ADMIN" => Ok(Self::Admin),
-            "MANAGER" => Ok(Self::Manager),
-            "USER" => Ok(Self::User),
-            "VIEWER" => Ok(Self::Viewer),
-            _ => Err(UnknownRole(value)),
-        }
+text_enum! {
+    /// Rol de una persona dentro de una organización.
+    pub enum Role {
+        Admin => "ADMIN",
+        Manager => "MANAGER",
+        User => "USER",
+        Viewer => "VIEWER",
     }
 }
-
-#[derive(Debug, thiserror::Error)]
-#[error("rol desconocido: {0}")]
-pub struct UnknownRole(String);
 
 impl Role {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Admin => "ADMIN",
-            Self::Manager => "MANAGER",
-            Self::User => "USER",
-            Self::Viewer => "VIEWER",
-        }
-    }
-
     pub fn permissions(self) -> &'static [Permission] {
         use Permission::*;
         match self {
