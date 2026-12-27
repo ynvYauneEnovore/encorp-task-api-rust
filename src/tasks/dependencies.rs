@@ -134,6 +134,16 @@ pub async fn add(
         history::record(&mut tx, &tenant, id, "DEPENDENCY_ADDED", change).await?;
     }
     tx.commit().await?;
+    super::announce(
+        &state,
+        &tenant,
+        "task_dependency",
+        id,
+        task.project_id,
+        "created",
+        &[],
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -147,7 +157,7 @@ pub async fn remove(
     Path((id, blocker_id)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     tenant.require(Permission::TaskUpdate)?;
-    super::find(&state.db, &tenant, id).await?;
+    let task = super::find(&state.db, &tenant, id).await?;
     let blocker = super::find(&state.db, &tenant, blocker_id).await?;
     let mut tx = state.db.begin().await?;
     let removed =
@@ -165,6 +175,16 @@ pub async fn remove(
         history::record(&mut tx, &tenant, id, "DEPENDENCY_REMOVED", change).await?;
     }
     tx.commit().await?;
+    super::announce(
+        &state,
+        &tenant,
+        "task_dependency",
+        id,
+        task.project_id,
+        "deleted",
+        &[],
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
