@@ -25,6 +25,7 @@ use crate::{
     id::Id,
     notifications::{self, Kind},
     projects,
+    push::{Message, PushEvent},
     state::AppState,
     text_enum,
 };
@@ -348,6 +349,34 @@ async fn notify_assignee(state: &AppState, actor: &Actor, before: Option<&Task>,
     notifications::notify(state, actor, kind, after, &[assignee], meta).await;
 }
 
+/// Avisa a los teléfonos del equipo, salvo a quien lo hizo y a la persona
+/// responsable, que recibe su propio aviso.
+async fn push_to_team(state: &AppState, actor: &Actor, headline: &str, task: &Task) {
+    let team: sqlx::Result<Vec<Id>> = async {
+        let assignee: Option<Id> =
+            sqlx::query_scalar("SELECT staff_id FROM memberships WHERE id = ?")
+                .bind(task.assigned_membership_id)
+                .fetch_optional(&state.db)
+                .await?;
+        let mut team = projects::audience(&state.db, task.project_id).await?;
+        team.retain(|staff| Some(*staff) != actor.staff_id && Some(*staff) != assignee);
+        Ok(team)
+    }
+    .await;
+    match team {
+        Ok(team) => {
+            let message = Message {
+                event: PushEvent::TaskTeam,
+                title: format!("{headline}: {}", task.reference),
+                body: format!("{} · {}", task.title, actor.name),
+                data: json!({ "screen": "task", "task_id": task.id, "project_id": task.project_id }),
+            };
+            state.push.send(&state.db, team, message);
+        }
+        Err(error) => tracing::error!(%error, "no se pudo avisar al equipo"),
+    }
+}
+
 fn description(value: Option<String>) -> ApiResult<Option<String>> {
     match value.filter(|v| !v.trim().is_empty()) {
         Some(value) => text("description", &value, 100_000).map(Some),
@@ -590,7 +619,9 @@ async fn create(
     if let Some(parent) = body.parent_task_id {
         check_parent(&state.db, body.project_id, parent, None).await?;
     }
-    let data = insert(&state, &tenant.actor(), body).await?;
+    let actor = tenant.actor();
+    let data = insert(&state, &actor, body).await?;
+    push_to_team(&state, &actor, "Nueva tarea", &data).await;
     Ok((StatusCode::CREATED, Json(Data { data })))
 }
 
@@ -678,6 +709,16 @@ async fn update(
         .await;
     }
     notify_assignee(&state, &actor, Some(&before), &data).await;
+    if before.status != data.status {
+        let headline = match data.status {
+            TaskStatus::Backlog => "Tarea en Backlog",
+            TaskStatus::Todo => "Tarea por hacer",
+            TaskStatus::InProgress => "Tarea en progreso",
+            TaskStatus::Testing => "Tarea en pruebas",
+            TaskStatus::Done => "Tarea completada",
+        };
+        push_to_team(&state, &actor, headline, &data).await;
+    }
     Ok(Json(Data { data }))
 }
 
