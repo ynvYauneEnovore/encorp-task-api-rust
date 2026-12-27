@@ -3,8 +3,6 @@
 
 pub mod keycloak;
 
-use std::sync::Arc;
-
 use axum::{
     Router,
     body::Body,
@@ -44,15 +42,21 @@ impl Api {
         })
         .unwrap_or_else(|error| panic!("{error}"));
         let keycloak = Keycloak::start().await;
-        let state = AppState {
-            db: db.clone(),
-            verifier: Arc::new(keycloak.verifier()),
-        };
+        let state = AppState::new(db.clone(), keycloak.verifier());
         Self {
             router: app(&config, state),
             db,
             keycloak,
         }
+    }
+
+    /// Atiende en un puerto real, para lo que no cabe en una sola petición.
+    pub async fn serve(&self) -> std::net::SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = self.router.clone();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        address
     }
 
     pub async fn get(&self, path: &str) -> (StatusCode, Value) {
