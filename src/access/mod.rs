@@ -4,5 +4,5 @@
 mod context;
 mod permission;
 
-pub use context::TenantContext;
+pub use context::{TenantContext, TenantSlot};
 pub use permission::{Permission, Role, UnknownRole, effective};
